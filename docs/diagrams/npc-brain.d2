@@ -1,0 +1,575 @@
+# ============================================================================
+#  NPC "BRAIN" — EXHAUSTIVE BLOCK-SCHEME  (AI-D&D living-town, mind/ + play/engine)
+#  D2 translation of npc-brain.dot — every parameter, node, edge label, cluster,
+#  entry-point, and LIVE-vs-TESTBED distinction preserved.
+#  Render:  d2 --layout elk --theme 0 --pad 40 npc-brain.d2 npc-brain.svg
+#           rsvg-convert -z 2 npc-brain.svg -o npc-brain-v2.png
+# ============================================================================
+
+direction: down
+
+# ---- node-role classes (applied consistently) -----------------------------
+classes: {
+  entry: {
+    shape: hexagon
+    style: { fill: "#ffcf33"; stroke: "#b8860b"; bold: true; border-radius: 4; font-size: 12; font-color: "#3a2a00" }
+  }
+  logic: {
+    shape: rectangle
+    style: { fill: "#dbeeff"; stroke: "#2c6fb0"; border-radius: 10; font-size: 11; font-color: "#0d2b45" }
+  }
+  param: {
+    shape: page
+    style: { fill: "#fff2b8"; stroke: "#c9a227"; font-size: 10; font-color: "#4a3b00" }
+  }
+  state: {
+    shape: cylinder
+    style: { fill: "#d6f5d6"; stroke: "#3c9a3c"; font-size: 10; font-color: "#123b12" }
+  }
+  testbed: {
+    shape: rectangle
+    style: { fill: "#e6e6e6"; stroke: "#9a9a9a"; stroke-dash: 4; border-radius: 6; font-size: 10; font-color: "#555555" }
+  }
+}
+
+title: "NPC BRAIN — полная схема принятия решений (mind/*.py + server/play/engine/*)  ·  LIVE-путь сплошной, TESTBED пунктир" {
+  near: top-center
+  shape: text
+  style: { font-size: 22; bold: true; font-color: "#111111" }
+}
+
+# ==========================================================================
+#  LEGEND
+# ==========================================================================
+legend: "ЛЕГЕНДА  ·  формы узлов + карта МОЗГ Inc1-6 + статус LIVE/TESTBED" {
+  style: { fill: "#f4f4f4"; stroke: "#bbbbbb"; border-radius: 12; font-size: 14; bold: true }
+
+  lg_entry: "ТОЧКА ВХОДА\n(мир двигает мозг)" { class: entry }
+  lg_logic: "LIVE-логика" { class: logic }
+  lg_param: "ПАРАМЕТР (значение)" { class: param }
+  lg_state: "ПОЛЕ СОСТОЯНИЯ\nNpcState (чит./зап.)" { class: state }
+  lg_test: "TESTBED / DEBUG / ALT\n(НЕ в живом /play тике)" { class: testbed }
+
+  lg_map: "МОЗГ Inc-карта → модуль" {
+    shape: sql_table
+    style: { fill: "#ffffff"; stroke: "#ccaa55"; font-size: 11 }
+    "Inc1 двускоростной ленивый спад": "decay.py"
+    "Inc2 шина событий (Event→висцер+нрав.линза)": "event.py / project.py"
+    "Inc3 фамильярность + приветствие": "world.py _accrue/_greet"
+    "Inc4 голос говорит характером": "narrator/voice.py"
+    "Inc5 самомнение → perceived_pwin": "value.self_regard"
+    "Inc6 внимание = бдит.×активность": "world.py _body_attention"
+  }
+
+  lg_edges: "Цвет рёбер (пути аффекта):\n■ синий, толстый — живой контур решения (decide_hybrid)\n■ firebrick (эпизодический) — Event-шина → appraise / rels\n■ darkgreen (непрерывный) — со-присутствие appraise_present\n■ navy — спад тянет к базе (третья сила)\n■ purple — самомнение (self_regard) гнёт pwin/boast\n┄ пунктир — TESTBED / параметр-питание" {
+    shape: rectangle
+    style: { fill: "#ffffff"; stroke: "#aaaaaa"; font-size: 11; border-radius: 6 }
+  }
+
+  lg_entry -> lg_logic: { style.opacity: 0 }
+  lg_logic -> lg_param: { style.opacity: 0 }
+  lg_param -> lg_state: { style.opacity: 0 }
+  lg_state -> lg_test: { style.opacity: 0 }
+  lg_test -> lg_map: { style.opacity: 0 }
+  lg_map -> lg_edges: { style.opacity: 0 }
+}
+
+# ==========================================================================
+#  ENTRY POINTS  (all the ways the outside world drives the brain)
+# ==========================================================================
+entry: "ТОЧКИ ВХОДА В МОЗГ  ·  всё, что двигает разум извне" {
+  style: { fill: "#fff8e1"; stroke: "#e0b84a"; border-radius: 12; font-size: 14; bold: true }
+
+  E_think: "world.py::think_one\n(живой тик: волна LLM-актёров)\n_decay_needs+_decay_emotion+\nadvance_agendas → decide_hybrid" { class: entry }
+  E_lod: "LOD-бюджет актёров (_active_budget/_select_actors):\nlive_full_upto 3 · live_active_ratio 0.5 · live_active_cap 6\n≤3 present→все думают; иначе ротация; salient всегда.\nФон (не актёр): _decay_needs+_decay_emotion+advance_agendas (без LLM)" { class: param }
+  E_scene: "scene entry → decay_scene_entrants\n(_live_build world.py:665)\nInc1 однократный спад входящему" { class: entry }
+  E_pertick: "per-tick → _decay_needs / _decay_emotion\n(actor:1228-1229, фон:1211-1212)" { class: entry }
+  E_witness: "player/NPC act → _witness_crime\n(core.py:397) жертва+свидетели" { class: entry }
+  E_crime: "_crime_affect / _crime_signature\n(core.py:346/360) Event→толпа" { class: entry }
+  E_menace: "_menace_affect\n(core.py:374) обнажённый клинок→страх" { class: entry }
+  E_npcact: "NPC act → apply_actions → _fanout\n(llm_agent.py:373/389) Event эмиссия" { class: entry }
+  E_feelneed: "LLM-инструменты feel / need\n(llm_agent apply_actions) ±nudge клэмп" { class: entry }
+  E_appres: "со-присутствие → appraise_present\n(appraisal.py:105, из decide_hybrid)" { class: entry }
+  E_project: "project_and_apply fan-out\n(project.py:119) Event→каждый свидетель" { class: entry }
+  E_plan: "reflective → plan_agenda\n(world.py:1019 лениво) новая агенда" { class: entry }
+  E_voice: "разговор с игроком → _voice\n(voice.py:154) речь персонажа" { class: entry }
+  E_greetacc: "со-присутствие → _accrue_familiarity\n+_greet_impulse+_pick_newcomer (Inc3)" { class: entry }
+}
+
+# ==========================================================================
+#  ENTITY / STATE  (model.py)
+# ==========================================================================
+state: "СОСТОЯНИЕ / СУЩНОСТЬ  ·  model.py NpcState + NpcConfig  (что мозг читает/пишет)" {
+  style: { fill: "#eaffea"; stroke: "#6cc06c"; border-radius: 12; font-size: 14; bold: true }
+
+  S_emotion: "emotion{anger,fear,joy,\ndistress,disgust}  [0..1]" { class: state }
+  S_emotgt: "emotion_target{channel→id}\n(на кого эмоция)" { class: state }
+  S_needs: "needs{fatigue,hunger,social,\npurpose,wealth,comfort,novelty} 0.2" { class: state }
+  S_rels: "relationships{id→{trust,\naffinity,fear,anchored}}" { class: state }
+  S_famil: "familiarity{id→счётчик\nсо-присутствия} (Inc3)" { class: state }
+  S_lastdecay: "last_decay_gt\n(часы Inc1)" { class: state }
+  S_agendas: "agendas[]  (долгосрочные,\nLLM-планировщик)" { class: state }
+  S_memory: "memory: MemoryStore\n(наблюдения/факты/заметки)" { class: state }
+  S_mode: "mode: routine|leisure|\nconverse|threat" { class: state }
+  S_plan: "plan (Plan: goal,steps,\nimportance,cursor)" { class: state }
+  S_misc: "engagement · venue_social ·\non_shift · mode_history · hp · node" { class: state }
+
+  S_traits: "config.traits{13}:\nbravery greed honesty curiosity pride\nloyalty sociability ambition lawful\nirritability malice empathy vengefulness =0.5" { class: param }
+  S_wv: "config.worldview:\nfaith · morals{death,violence,theft,magic,\nauthority,outsiders} · taboos · mood_baseline" { class: param }
+  S_enrich: "config: skills{combat,craft,magic,literacy}\nallegiances[] · standing{rank,notoriety}\nperception{vigilance} · abilities{str..cha}=10" { class: param }
+  S_egain: "emotion_gain(e)  [model.py:92]\nanger=0.6+irritability · fear=0.6+(1-bravery)\njoy=0.6+sociability · distress=0.6+(1-bravery)*0.5\ndisgust=0.6+pride" { class: param }
+  S_ebase: "emotion_baseline(e) [model.py:100]\nfear=(1-bravery)*0.1\njoy=max(0,mood)*0.15\ndistress=max(0,-mood)*0.15" { class: param }
+}
+
+# ==========================================================================
+#  PERCEPTION  (sim.perceive — LIVE via mind_perceive)
+# ==========================================================================
+perc: "ВОСПРИЯТИЕ  ·  sim.perceive (LIVE) → Percept" {
+  style: { fill: "#eaf3ff"; stroke: "#6ba3e0"; border-radius: 12; font-size: 14; bold: true }
+
+  P_perceive: "perceive(state,world,radius=1)\nPercept{here, exits, present, nearby, me}" { class: logic }
+  P_body: "Body: place,hp,power,appearance(богатство),\ncharisma,attention(бдительность),faction,race,\nsqualor,marks,carrying,loot,attacking,talking_to" { class: logic }
+  P_world: "World: places(граф) · bodies · ground · risk\ndist()=BFS · present_at() · neighbors()" { class: logic }
+}
+
+# ==========================================================================
+#  GOALS  (goals.py — LIVE via act.score)
+# ==========================================================================
+goals: "ЦЕЛИ  ·  goals.py propose_goals — ЖЕЛАЕМЫЕ ИСХОДЫ, формируются каждый тик" {
+  style: { fill: "#f3eaff"; stroke: "#a878d8"; border-radius: 12; font-size: 14; bold: true }
+
+  G_propose: "propose_goals(state,world,percept)\nполный набор кандидатов (не выбирает — выбирает utility)" { class: logic }
+  G_standing: "standing_needs: Goal('need',nd)\nval=lvl×(trait_weight+0.5); purpose+=on_shift; порог>0.08" { class: logic }
+  G_agenda: "_agenda_goals: текущая веха активной агенды\n→ Goal(m.kind,m.target, ag.importance)  (гейты формирования сняты)" { class: logic }
+  G_safe: "Goal('safe',threat_id)\nhostility по present; safe_val=max(fear,danger)>0.08" { class: logic }
+  G_acquire: "Goal('acquire',b.id, b.appearance)\nтолько если predatory>0.30 И appearance>0.25" { class: logic }
+  G_harm: "Goal('harm',b.id, malice)\nтолько если malice>0.6 И не повержен" { class: logic }
+  G_conv: "Goal('converse',b.id, draw)\nsoc>0.12; draw=soc·(0.3+socbl)·(0.3+0.5·acq+0.6·charisma+lz·acq)\n÷(1+_CROWD_REPEL·crowd); ×1.6 если talking_to==me" { class: logic }
+  G_protect: "Goal('protect',b.id)\nсоюзник под атакой: val=min(1.1,0.5+0.3·peril)\nperil=attacker.power/(hp+ε)" { class: logic }
+  G_inject: "extra_goals[] (сценарий):\ntrade / affiliate / inform" { class: logic }
+
+  G_kinds: "Goal.kind ∈ {acquire, harm, safe, trade,\naffiliate, protect, inform, need, converse}" { class: param }
+  G_needw: "NEED_WEIGHT: social→sociability · purpose→ambition\nwealth→greed · novelty→curiosity  (иначе 1.0)" { class: param }
+  G_pred: "predatory = greed·(1-honesty)·(1-0.5·lawful)\nmalice · _CROWD_REPEL=0.6" { class: param }
+  G_ally: "_is_ally: affinity>0.2\nhostility (value.py): attack→pwin; enemy_faction→pwin;\nзанят другим ×0.2; remembered fear" { class: param }
+}
+
+# ==========================================================================
+#  UTILITY / VALUE  (value.py — LIVE)
+# ==========================================================================
+value: "СЛОЙ ЦЕННОСТИ (UTILITY)  ·  value.py  ·  BAL + все _u_* скореры + патиенс/риск/proxemics/self_regard" {
+  style: { fill: "#fff0f0"; stroke: "#e08a8a"; border-radius: 12; font-size: 14; bold: true }
+
+  V_util: "utility(a,g,state,world,percept)\n= _GOAL[kind](…) + _proxemics(…)" { class: logic }
+  V_uacq: "_u_acquire  (захват добра)\nthreat=extort · take=theft(ps по attention) · attack=subdue\nmove/wait = γ·clean_acquire·reach − eff − risk" { class: logic }
+  V_uharm: "_u_harm (хищный удар от malice)\npay=agenda?0.5+0.5·malice+0.7·val : 0.8+malice\nattack: pw·pay − caught − moral − (1-pw)·selfrisk" { class: logic }
+  V_usafe: "_u_safe (уцелеть)\nmove: pay·(flee_base+flee_gain·gain) · attack: pw·pay−(1-pw)·pay·1.2\nwait: −pay·prox·0.3" { class: logic }
+  V_utrade: "_u_trade (лучшие условия)\naccept=surplus+urgency·val · counter=hold·(surplus+prob·concede·(0.3+greed))\nhold=clamp(0.35+0.7·greed−0.2·irritab,0.2,0.97)" { class: logic }
+  V_uaffl: "_u_affiliate (расположить)\ngive: val·eff − item.value·(0.3+greed) · flatter: val·eff_flatter\neff_flatter=(0.2+0.4·sociab)·recept" { class: logic }
+  V_uprot: "_u_protect (защита союзника)\npay=val·(0.4+loyalty); clean=pw·pay−(1-pw)·selfrisk·(1.3-bravery)" { class: logic }
+  V_uinfo: "_u_inform (снять неизвестность)\npay=val·(0.2+curiosity)·info_value; ask co-loc / move к source" { class: logic }
+  V_uneed: "_u_need (закрыть нужду)\nuse ресурса(satisfies==target) / move к source (γ·pay·prox)\nwait@src: γ·pay·0.5" { class: logic }
+  V_uconv: "_u_converse (говорить)\nsay chat/flatter/ask co-loc: pay−eff\nmove: γ·pay·reach" { class: logic }
+
+  V_clean: "clean_acquire: max(subdue,steal,extort)\nsubdue=pw·0.9·pay−moral−(1-pw)·selfrisk\nsteal=(take_distracted|take_alert)·pay−moral\nextort=comply·pay−moral" { class: logic }
+  V_gamma: "gamma(state)=gamma_base+gamma_focus·(1-irritability)\nпатиенс γ" { class: logic }
+  V_pcaught: "_caught(kind,n)=min(caught_cap, caught_per_witness·n)\n_cost_caught=transgress·(cost_lawbase+cost_lawful·lawful)\n_cost_moral=transgress·honesty·moral" { class: logic }
+  V_eff: "_eff(a): move→eff_move, say→eff_say, иначе 0\n_risk(move)=world.risk[to]+Σ hostility·0.6\nidle_floor=idle для wait/move" { class: logic }
+  V_prox: "_proxemics(move)=BAL.proxemics·Σ affinity(other)·prox(dest,other)\nproximity(d)=1/(1+d)" { class: logic }
+  V_srg: "self_regard(state)=clamp(sr_pride·pride+sr_brave·bravery+sr_amb·ambition)\n(Inc5) [0..1]" { class: logic }
+  V_pwin: "pwin(att,def)=clamp(P/(P+P),0.02,0.98)  ИСТИННЫЙ (бой/угроза)\nperceived_pwin: bias=1+sr_span·(self_regard−0.5) — РЕШЕНИЕ читает смещённую" { class: logic }
+  V_wit: "witnesses(percept,state,target)\nтретьи лица (не я/не цель/не союзник)" { class: logic }
+
+  BAL1: "BAL: gamma_base 0.55 · gamma_focus 0.40\neff_move 0.04 · eff_say 0.01\ncaught_per_witness 0.5 · caught_cap 0.95" { class: param }
+  BAL2: "BAL.transgress: attack 1.0 · take 0.55 · threat 0.45\ncost_lawbase 0.4 · cost_lawful 1.5 · moral 1.0 · selfrisk 0.6" { class: param }
+  BAL3: "BAL.ps кражи: take_alert 0.15 · take_distracted 0.78 · take_down 0.92\nflee_base 0.5 · flee_gain 2.2 · idle 0.05" { class: param }
+  BAL4: "BAL: need_urgency_coin 0.5 · info_value 0.6\nproxemics 0.2 · feel_nudge_cap 0.25" { class: param }
+  BAL5: "BAL self_regard (Inc5): sr_pride 0.35 · sr_brave 0.35\nsr_amb 0.30 · sr_span 1.5" { class: param }
+}
+
+# ==========================================================================
+#  ACTION SELECTION  (act.py)
+# ==========================================================================
+action: "ВЫБОР ДЕЙСТВИЯ  ·  act.py  ·  enumerate/score = LIVE, decide(argmax/softmax) = TESTBED" {
+  style: { fill: "#eef7ff"; stroke: "#6ba3e0"; border-radius: 12; font-size: 14; bold: true }
+
+  A_enum: "enumerate_actions(state,world,percept)  LIVE\nprimitives: wait · move(exits) · attack · take · say(SAY_ACTS)\ngive · use  ·  SAY_ACTS=chat,threat,flatter,ask,counter,accept" { class: logic }
+  A_score: "score(state,world,percept)  LIVE\nдля каждого action: best goal по utility; idle_floor база\nсортировка по −u → ranked[]" { class: logic }
+  A_decide: "decide(temp,rng)  TESTBED\ntemp=0→argmax; temp>0→softmax по exp(u/temp) над top4\n(живой путь берёт ranked[:5] как DRIVES, выбор — LLM)" { class: testbed }
+}
+
+# ==========================================================================
+#  AGENDAS  (agenda.py)
+# ==========================================================================
+agenda: "АГЕНДЫ  ·  agenda.py  ·  долгосрочные цели над реактивным ядром" {
+  style: { fill: "#f0fff0"; stroke: "#6cc06c"; border-radius: 12; font-size: 14; bold: true }
+
+  AG_model: "Agenda{summary,kind,importance,milestones,cursor,status}\nMilestone{desc,kind(need|affiliate|trade|acquire|harm),target,meta,done}" { class: logic }
+  AG_adv: "advance_agendas(state,world)  LIVE\nвеха закрыта _met(done) → cursor++; исчерпана → status=done" { class: logic }
+  AG_met: "_met(done): wealth≥N · dead(id) · affinity(id)≥v · at(place) · have(item)\n'never' — стоячая веха, сама не закрывается" { class: logic }
+  AG_stub: "StubPlanner + factory (wealth/courtship/revenge/predation)\nТОЛЬКО тесты/демо — рантайм строит через LLM" { class: testbed }
+}
+
+# ==========================================================================
+#  LLM-HYBRID PATH  (llm_agent.py — LIVE)
+# ==========================================================================
+llm: "LLM-ГИБРИДНЫЙ ПУТЬ  ·  llm_agent.py  ·  живой путь /play (decide_hybrid)" {
+  style: { fill: "#fffbe6"; stroke: "#d8c05a"; border-radius: 12; font-size: 14; bold: true }
+
+  L_hybrid: "decide_hybrid(state,world,percept,manager,ctx)  LIVE\n1) appraise_present (эмоции/связи ПЕРВЫМ, игрок не сидится)\n2) score→prefs=ranked[:5] (DRIVES)\n3) _ask LLM temp=0.55 → {think,does,actions[:3]}" { class: logic }
+  L_prompt: "build_prompt: черты/нужды/эмоции/связи, место+выходы,\nвсе видимые NPC + их прошлый ход, история 10, время,\nnews/rumor/topics/pc_said/event/now/oaths/foreshadow/newcomer/market\nprefs='ТВОИ ПОБУЖДЕНИЯ' (следуй сильнейшему)" { class: logic }
+  L_apply: "apply_actions(actions,state,world,clock)  LIVE\nmove·attack(-6hp)·take·give·say·know·use·feel·need·note·promise·wait" { class: logic }
+  L_fanout: "_fanout → project_and_apply\nсвидетели = тела в том же place (perc=1.0)\nattack→Event(убийство/насилие) · take→Event(воровство) · give→Event(дар)" { class: logic }
+  L_nudge: "_nudge(cur,want)=clamp(cur ± feel_nudge_cap 0.25)\nfeel/need НУДЖ ±0.25, не перезапись (спад не стереть)" { class: logic }
+  L_plan: "plan_agenda(state,world,ctx,manager)  LIVE (лениво)\nрефлексия натура+память+ситуация → ОДНА агенда\nkind: wealth|courtship|ambition|revenge|predation" { class: logic }
+  L_llmpure: "decide_llm(…temp=0.7)  ALT\nчистый LLM без prefs — определён, не подключён к /play" { class: testbed }
+}
+
+# ==========================================================================
+#  AFFECT — DECAY  (Inc1)
+# ==========================================================================
+decay: "АФФЕКТ: СПАД  ·  МОЗГ Inc1  ·  decay.py (ленивый, на входе в сцену) + tick per-tick" {
+  style: { fill: "#eef9ff"; stroke: "#6ba3e0"; border-radius: 12; font-size: 14; bold: true }
+
+  D_lazy: "decay_lazy(state,now_gt)  LIVE\ndt_days=(now_gt−last)/1440; ПЕРВЫЙ-ВИДЕН guard:\nfalsy last_decay_gt → штампуем, спад пропускаем" { class: logic }
+  D_relax: "_relax(cur,tgt,dt,hl)=tgt+(cur−tgt)·0.5^(dt/hl)\nэмоции→mood_baseline · anchored→faint_prior(×знак aff) · loose→0" { class: logic }
+  D_entr: "decay_scene_entrants(states,here,prev_who,now_gt)  LIVE\nОДНОКРАТНО каждому ВХОДЯЩЕМУ (в here, не в prev); сидящий — skip\n(двойного спада с per-tick нет)" { class: logic }
+  D_tickN: "tick._decay_needs  LIVE\nneeds += _NEED_RATE" { class: logic }
+  D_tickE: "tick._decay_emotion(dt=1)  LIVE\ncur += (base−cur)·(1−exp(−dt/_HALFLIFE))\nбаза=emotion_baseline; ≤base+ε → снять target" { class: logic }
+
+  D_K: "decay._K: decay_emo_days 0.5\ndecay_rel_anchored_days 14.0 · decay_rel_loose_days 2.0\nrel_faint_prior 0.10\nanchored half-life = 14.0×(1+vengefulness)" { class: param }
+  D_rate: "tick._NEED_RATE: fatigue .015 hunger .02 social .012\npurpose .01 wealth .006 comfort .008 novelty .014" { class: param }
+  D_hl: "tick._HALFLIFE (тики): anger 6.0 · fear 4.0\njoy 8.0 · distress 36.0" { class: param }
+}
+
+# ==========================================================================
+#  AFFECT — EVENT BUS  (Inc2)
+# ==========================================================================
+event: "АФФЕКТ: ШИНА СОБЫТИЙ  ·  МОЗГ Inc2  ·  event.py + project.py  ·  Event → висцер + нрав.линза → appraise" {
+  style: { fill: "#fff0f6"; stroke: "#e08ab8"; border-radius: 12; font-size: 14; bold: true }
+
+  EV_event: "Event (объективный, без суда)\nactor · target · intensity[0..1] · physical_threat[0..1]\ntarget_harm[0..1] · tags[] · zone" { class: logic }
+  EV_proj: "project_event(event,witness,perc,affinity_target)\nдва канала → dims(pre-gain) + rel-дельты" { class: logic }
+  EV_visc: "ВИСЦЕР: harm=physical_threat·(ev_harm_base+ev_harm_familiar·fear_prior)\n·perc·(1−ev_viol_damp·viol_approval)\ncare=affinity_target+ev_empathy_care·empathy" { class: logic }
+  EV_moral: "НРАВ.ЛИНЗА: dom tag→morals[axis]=stance\ndesert=stance · outrage=max(0,−stance)·intensity·perc (×ev_taboo_mult если taboo)\napproval=max(0,stance)·intensity·perc·ev_approval_k" { class: logic }
+  EV_dims: "dims: goal_impact=−target_harm·care+approval\ndesert · harm · revulsion=outrage · intent=True\nrel: actor_fear=harm·ev_rel_fear · target_warmth=ev_warmth·care (дар) · anchored=(я==цель)" { class: logic }
+  EV_apply: "project_and_apply(event,witnesses,perceive)  LIVE\nактёр себя не апрейзит; perc≤0→skip;\nappraise(dims) → fear-of-actor(max) → target_warmth (дар, бенефициар)" { class: logic }
+
+  EV_K: "project._K: ev_perc_l2 0.6 · ev_perc_l3 0.3\nev_harm_base 0.6 · ev_harm_familiar 0.4 · ev_viol_damp 0.5\nev_empathy_care 0.5 · ev_taboo_mult 1.6 · ev_approval_k 0.25\nev_rel_fear 0.5 · ev_rel_aff 0.4 · ev_warmth 0.2" { class: param }
+  EV_sig: "_crime_signature (core.py) → (tags,intensity,threat,harm):\nнападение(оружием/бросился/напал)→[насилие] .7/.6/0\nграбёж(силой/отнял)→[грабёж] .6/.3/0\nдушегубство(убить)→[вероломство] .6/0/0\nиначе→[воровство] .4/0/0\napply_actions (три строителя сигнатур): kill .9/.7/1.0 [убийство,насилие,смерть]\nattack .6/.5/harm [насилие] · gift/give .2/0/0 [дар] · take .4/0/0 [воровство]\nco-presence пример: Event(other,me, .05/0/0, [видит])" { class: param }
+
+  EV_tagax: "event.TAG_AXIS  (тег → ось morals)" {
+    shape: sql_table
+    style: { fill: "#fff6c8"; stroke: "#c9a227"; font-size: 11 }
+    "убийство, смерть, осквернение-мёртвых, людоедство": "death"
+    "насилие, избиение": "violence"
+    "воровство, грабёж, кража": "theft"
+    "колдовство, кощунство": "magic"
+    "клятвопреступление, вероломство": "authority"
+    "чужак-насилие": "outsiders"
+  }
+  EV_taboo: "TABOO_KEYS: убийство, воровство, кощунство, людоедство,\nклятвопреступление, осквернение-мёртвых, кровосмешение" { class: param }
+}
+
+# ==========================================================================
+#  APPRAISE  (tick.appraise, LIVE)
+# ==========================================================================
+appraise: "АПРЕЙЗАЛ  ·  tick.appraise (LIVE)  ·  dims → дельты эмоций (× emotion_gain)  +  appraisal.appraise_present (непрерывный со-канал)" {
+  style: { fill: "#fdf0ff"; stroke: "#c078d8"; border-radius: 12; font-size: 14; bold: true }
+
+  AP_appraise: "appraise(state,dims,source)  LIVE\njoy=max(0,gi) · distress=max(0,−gi)·(1−control)\nanger=max(0,−gi)·max(0,−desert)·(1 если deliberate иначе 0.3)\nfear=harm·(1−control) · disgust=max(0,rev)\nкаждый ×emotion_gain(e); norm>0 → anger −= norm·0.6 (адресно)" { class: logic }
+  AP_present: "appraise_present(state,world,percept,race_rel,skip_seed_id)  LIVE\nкаждый present двигает эмоцию КАЖДЫЙ тик;\nprior связи + memory-заметка — ОДИН раз (незнакомец/игрок не сидится)" { class: logic }
+  AP_impr: "impression = _tier_a(черты×поверхность) + _tier_b(раса, ×0.5+malice)\n+ _tier_c(личная история 0.7·aff+0.3·ab)\nemo{revulsion,harm=wary,desert,goal_impact=valence,intent=False}" { class: logic }
+
+  AP_race: "race_sentiment: self→0.15; таблица race_relations.json\n_tier_a: revulsion=pride·(1-appearance)·squalor · warmth=sociability·charisma\nwary=(1-bravery)·armed · contempt=malice·(1-honesty)" { class: param }
+}
+
+# ==========================================================================
+#  FAMILIARITY + GREET  (Inc3)
+# ==========================================================================
+famil: "ФАМИЛЬЯРНОСТЬ + ПРИВЕТСТВИЕ  ·  МОЗГ Inc3  ·  world.py" {
+  style: { fill: "#f0fff8"; stroke: "#5fc79a"; border-radius: 12; font-size: 14; bold: true }
+
+  F_accrue: "_accrue_familiarity(st,other)  LIVE\nсчётчик++; на K-м тике → faint UNANCHORED tie\n(affinity/trust=familiarity_affinity, anchored=False)" { class: logic }
+  F_greet: "_greet_impulse(sociability)=greet_sociability_base·max(0,soc−0.5)\nsociability-гейт: несоциальный (≤0.5) → 0" { class: logic }
+  F_pick: "_pick_newcomer(st,others,greeted)\nпервое НИКОГДА не встреченное тело, ещё не приветствованное" { class: logic }
+  F_greeted: "_greeted_toward(d,newcomer,w)\nsay→newcomer ИЛИ move на его place → пометить greeted (≤1 greeter/сцена)" { class: logic }
+
+  F_pb: "PB: familiarity_k 4 · familiarity_affinity 0.05\ngreet_sociability_base 1.4" { class: param }
+}
+
+# ==========================================================================
+#  VOICE  (Inc4)
+# ==========================================================================
+voice: "ГОЛОС  ·  МОЗГ Inc4  ·  narrator/voice.py  ·  эмоция/черты/worldview/self_regard → речь" {
+  style: { fill: "#fff7ee"; stroke: "#e0a86a"; border-radius: 12; font-size: 14; bold: true }
+
+  VO_voice: "_voice(p,rel,kind,player_text,…)  LIVE\nLLM narrator temp=0.85 → {say, player_tone}\nсклейка persona+bits+память+lookup; ask→lookup→2-й проход" { class: logic }
+  VO_bits: "_character_bits(p): НАТУРА (2-3 самые крайние черты |v−0.5|≥0.08)\nВЕРА и НРАВ (faith, morals |v|≥0.25, taboos, rank, notoriety≥0.5)\nСЕЙЧАС (самая горячая эмоция ≥0.2)" { class: logic }
+  VO_tier: "три яруса: never_met (нет rel-строки)\nfaint (anchored=False И |aff|≤familiarity_affinity)\nknown (реальная связь)" { class: logic }
+  VO_boast: "boast beat: _self_regard(traits)>0.8 → бахвальство\n_self_regard=clamp(sr_pride·pride+sr_brave·bravery+sr_amb·ambition)" { class: logic }
+  VO_spurn: "_spurns(p): affinity<hostile_aff ИЛИ (anger>0.5 И target==игрок)\n→ холод/резкость" { class: logic }
+}
+
+# ==========================================================================
+#  SELF-REGARD  (Inc5)
+# ==========================================================================
+selfr: "САМОМНЕНИЕ  ·  МОЗГ Inc5  ·  выводится из черт, гнёт perceived_pwin (решение) и boast (голос)" {
+  style: { fill: "#f6f0ff"; stroke: "#a888e0"; border-radius: 12; font-size: 14; bold: true }
+
+  SR_core: "self_regard = clamp(sr_pride·pride+sr_brave·bravery+sr_amb·ambition)\n0.5=калибр · >0.5 бахвал (завышает свою силу, недооценивает риск) · <0.5 робкий\nИСТИННЫЙ pwin (бой/угроза) НЕ гнётся — гнётся только оценка РЕШЕНИЯ" { class: logic }
+}
+
+# ==========================================================================
+#  ATTENTION  (Inc6)
+# ==========================================================================
+attn: "ВНИМАНИЕ  ·  МОЗГ Inc6  ·  world.py  ·  внимание = бдительность × множитель активности" {
+  style: { fill: "#eefaf0"; stroke: "#5fc773"; border-radius: 12; font-size: 14; bold: true }
+
+  AT_body: "_body_attention(cfg,state)=clamp(vigilance × PB[_ATT_MULT[act]], 0.05, 1.0)\nvig=perception.vigilance (0.5 default); питает Body.attention → окно кражи (<0.4)" { class: logic }
+  AT_act: "_activity_of(state,gt):\nroutine+ночь→asleep · threat|fear≥0.6|стражник→alert\nconverse|on_shift→absorbed · иначе→alert  (drunk-плечо недостижимо)" { class: logic }
+
+  AT_mult: "_ATT_MULT → PB: att_asleep 0.2 · att_drunk 0.4\natt_absorbed 0.6 · att_alert 1.3" { class: param }
+}
+
+# ==========================================================================
+#  MEMORY  (memory.py)
+# ==========================================================================
+mem: "ПАМЯТЬ  ·  memory.py  ·  add / recall (retrieve→rerank)" {
+  style: { fill: "#f2f2ff"; stroke: "#8888d8"; border-radius: 12; font-size: 14; bold: true }
+
+  M_store: "MemoryStore.add(text,t,importance,kind,about)\nMemory{id,text,t,importance,last_access,kind,about}" { class: logic }
+  M_recall: "recall(query,now,k=10,pool=30)  LIVE\nscore=W_REC·rec+W_IMP·imp+W_REL·rel (норм) → shortlist → rerank; refresh last_access" { class: logic }
+  M_rerank: "LLMReranker (cognition, temp=0)  опц.\nтвёрдый top-k; None → механический shortlist" { class: testbed }
+  M_w: "W_REC 0.5 · W_IMP 1.0 · W_REL 1.5\nrecency halflife 144 тика (~день) · pool 30 · k 10" { class: param }
+}
+
+# ==========================================================================
+#  TRADE  (dormant)
+# ==========================================================================
+trade: "ОБМЕН (абстрактный)  ·  mind/trade.py  ·  DORMANT — логика перенесена в play/mechanics/haggle.py" {
+  style: { fill: "#f0f0f0"; stroke: "#aaaaaa"; border-radius: 12; font-size: 14; bold: true }
+
+  T_worth: "worth(item,st,world): coin→amount·money_demand\ngood→value/(1+0.4·have) + needs[satisfies]·0.7\nmoney_demand=0.4+0.8·wealth+0.3·greed+0.2·ambition" { class: testbed }
+  T_deal: "propose_sale: коридор [sw/cw_s … bw/cw_b] в монетах\nprice=min(midpoint,purse); gain=bw−price·cw_b>0\nsettle_sale через тот же give (товар↔монеты)" { class: testbed }
+}
+
+# ==========================================================================
+#  TESTBED / DEBUG / ALTERNATIVE CORES
+# ==========================================================================
+testbed: "TESTBED / DEBUG / ALT  ·  НЕ в живом /play тике (сохранены — целый мозг, но статус честный)" {
+  style: { fill: "#ededed"; stroke: "#999999"; border-radius: 12; font-size: 14; bold: true }
+
+  TB_sim: "sim.tick / sim.apply  TESTBED\nдетерминированный стенд: perceive→decide→apply→appraise\n(sim.perceive ОТДЕЛЬНО = LIVE, зовётся world.py как mind_perceive)" { class: testbed }
+  TB_fsm: "fsm.py  DEBUG-harness (routes_npcdebug)\nmode routine|leisure|converse|threat; urgency/hold/step; HYST=0.1\n_PLAN_BY_NEED шаблоны; зовётся из tick.advance" { class: testbed }
+  TB_adv: "tick.advance(state,scene,ticks,stim)  DEBUG-harness\nцикл: _decay_needs → fsm_step → _decay_emotion (routes_npcdebug:135)" { class: testbed }
+  TB_tools: "tools.py READ/WRITE  DEBUG-harness (routes_npcdebug:145)\nperceive/recall/assess/locate/move; TOOLS реестр + run_tool" { class: testbed }
+  TB_brain: "brain.py MODULARBRAIN think()  EXPERIMENTAL\nграф-узлы n0..n21 + трассировка PATH; modulate_ranked по классу действия\nимпасс gap<0.08 → 'нужен S2'; только экспорт, нет вызова в play/debug" { class: testbed }
+  TB_mod: "modulators.py  EXPERIMENTAL (только через brain)\nurges(urge/urgency/priority) + 6 модуляторов:\narousal · valence · dominance · resolution · selection_threshold · securing" { class: testbed }
+}
+
+# ==========================================================================
+#  EDGES — the live decision loop
+# ==========================================================================
+# Entry → per-tick bookkeeping → decide
+entry.E_think -> decay.D_tickN: "1. needs+=rate"
+entry.E_think -> decay.D_tickE: "2. эмоции→base"
+entry.E_think -> agenda.AG_adv: "3. вехи"
+entry.E_think -> llm.L_hybrid: "4. decide_hybrid" { style: { stroke: "#1f6fe5"; stroke-width: 2 } }
+entry.E_lod -> entry.E_think: "кто думает" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+entry.E_pertick -> decay.D_tickN
+entry.E_pertick -> decay.D_tickE
+entry.E_scene -> decay.D_entr: { style: { stroke: "#1f6fe5"; stroke-width: 2 } }
+entry.E_greetacc -> famil.F_accrue
+entry.E_greetacc -> famil.F_greet
+entry.E_greetacc -> famil.F_pick
+entry.E_plan -> llm.L_plan
+entry.E_voice -> voice.VO_voice
+entry.E_appres -> appraise.AP_present
+entry.E_feelneed -> llm.L_nudge
+
+# decide_hybrid internals
+llm.L_hybrid -> appraise.AP_present: "1) видеть = двигать аффект" { style: { stroke-dash: 6 } }
+llm.L_hybrid -> action.A_score: "2) prefs=ranked[:5]" { style: { stroke: "#1f6fe5"; stroke-width: 2 } }
+llm.L_hybrid -> llm.L_prompt: "3) собрать промпт"
+llm.L_prompt -> llm.L_apply: "LLM actions[:3]" { style: { stroke: "#1f6fe5"; stroke-width: 2 } }
+
+# score pipeline
+goals.G_propose -> action.A_score: "цели"
+action.A_score -> action.A_enum: "действия"
+action.A_score -> value.V_util: "utility(a,g)" { style.stroke: "#b22222" }
+action.A_score -> action.A_decide: "TESTBED argmax" { style: { stroke-dash: 6; stroke: "#9ba3ad" } }
+
+# goals formation from perception/state
+perc.P_perceive -> goals.G_propose: "present/nearby/exits"
+state.S_needs -> goals.G_standing
+goals.G_standing -> goals.G_propose
+state.S_agendas -> goals.G_agenda
+goals.G_agenda -> goals.G_propose
+perc.P_perceive -> goals.G_safe
+perc.P_perceive -> goals.G_acquire
+perc.P_perceive -> goals.G_harm
+perc.P_perceive -> goals.G_conv
+perc.P_perceive -> goals.G_protect
+goals.G_safe -> goals.G_propose
+goals.G_acquire -> goals.G_propose
+goals.G_harm -> goals.G_propose
+goals.G_conv -> goals.G_propose
+goals.G_protect -> goals.G_propose
+goals.G_inject -> goals.G_propose
+state.S_traits -> goals.G_pred: "predatory/malice" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+goals.G_pred -> goals.G_acquire: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+goals.G_pred -> goals.G_harm: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# utility internals
+value.V_util -> value.V_uacq
+value.V_util -> value.V_uharm
+value.V_util -> value.V_usafe
+value.V_util -> value.V_utrade
+value.V_util -> value.V_uaffl
+value.V_util -> value.V_uprot
+value.V_util -> value.V_uinfo
+value.V_util -> value.V_uneed
+value.V_util -> value.V_uconv
+value.V_util -> value.V_prox: "+proxemics всегда"
+value.V_uacq -> value.V_clean
+value.V_uacq -> value.V_gamma
+value.V_uacq -> value.V_pcaught
+value.V_uacq -> value.V_pwin
+value.V_uharm -> value.V_pwin
+value.V_uharm -> value.V_pcaught
+value.V_uprot -> value.V_pwin
+value.V_usafe -> value.V_pwin
+value.V_srg -> value.V_pwin: "perceived гнётся self_regard" { style.stroke: "#8a2be2" }
+value.V_util -> value.V_eff
+value.V_util -> value.V_wit
+value.BAL1 -> value.V_gamma: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+value.BAL2 -> value.V_pcaught: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+value.BAL3 -> value.V_clean: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+value.BAL4 -> value.V_util: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+value.BAL5 -> value.V_srg: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_traits -> value.V_srg: "pride/bravery/ambition" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# hostility / ally from value used by goals
+goals.G_ally -> goals.G_safe: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+goals.G_ally -> goals.G_conv: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- Episodic channel (Event bus) ----
+entry.E_witness -> entry.E_crime: "свидетели"
+entry.E_crime -> event.EV_event
+entry.E_menace -> event.EV_event
+entry.E_npcact -> llm.L_fanout
+entry.E_project -> event.EV_apply
+llm.L_apply -> llm.L_fanout: "attack/take/give"
+llm.L_fanout -> event.EV_event
+event.EV_event -> event.EV_proj
+event.EV_proj -> event.EV_visc
+event.EV_proj -> event.EV_moral
+event.EV_visc -> event.EV_dims
+event.EV_moral -> event.EV_dims
+event.EV_sig -> event.EV_event: "tags/intensity/threat/harm" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+event.EV_tagax -> event.EV_moral: "axis=morals[tag]" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+event.EV_K -> event.EV_visc: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+event.EV_K -> event.EV_moral: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+event.EV_dims -> event.EV_apply
+event.EV_apply -> appraise.AP_appraise: "dims(pre-gain) → appraise" { style: { stroke: "#b22222"; stroke-width: 2 } }
+event.EV_apply -> state.S_rels: "actor_fear / target_warmth" { style.stroke: "#b22222" }
+state.S_wv -> event.EV_moral: "morals[axis]" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_rels -> event.EV_visc: "fear_prior" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- Continuous channel (co-presence) ----
+appraise.AP_present -> appraise.AP_impr
+appraise.AP_impr -> appraise.AP_appraise: "imp.emo → appraise" { style.stroke: "#0a7a0a" }
+appraise.AP_present -> state.S_rels: "prior 1 раз" { style.stroke: "#0a7a0a" }
+appraise.AP_race -> appraise.AP_impr: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# appraise writes emotion, with gain
+appraise.AP_appraise -> state.S_emotion: "+=delta×emotion_gain" { style: { stroke: "#b22222"; stroke-width: 2 } }
+appraise.AP_appraise -> state.S_emotgt: "source→channel"
+state.S_egain -> appraise.AP_appraise: "×gain" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- Decay pulls emotion back to baseline (third force) ----
+decay.D_tickE -> state.S_emotion: "→ mood_baseline" { style.stroke: "#10108a" }
+decay.D_lazy -> state.S_emotion: "эмоции→base" { style.stroke: "#10108a" }
+decay.D_lazy -> state.S_rels: "anchored→faint / loose→0" { style.stroke: "#10108a" }
+decay.D_lazy -> decay.D_relax
+decay.D_entr -> decay.D_lazy
+decay.D_tickN -> state.S_needs: "рост нужд"
+decay.D_K -> decay.D_lazy: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+decay.D_rate -> decay.D_tickN: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+decay.D_hl -> decay.D_tickE: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_ebase -> decay.D_tickE: "floor" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_ebase -> decay.D_lazy: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_lastdecay -> decay.D_lazy: "last_decay_gt" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+decay.D_lazy -> state.S_lastdecay: "штамп now_gt"
+state.S_traits -> decay.D_lazy: "vengefulness → half-life" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- familiarity → relationships → voice tiers ----
+famil.F_accrue -> state.S_famil
+famil.F_accrue -> state.S_rels: "faint tie @K"
+famil.F_pick -> famil.F_greet
+famil.F_greet -> famil.F_greeted
+famil.F_pb -> famil.F_accrue: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+famil.F_pb -> famil.F_greet: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+famil.F_greeted -> llm.L_prompt: "ctx.newcomer" { style: { stroke-dash: 6 } }
+
+# ---- voice reads state ----
+state.S_emotion -> voice.VO_bits: "hottest" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_traits -> voice.VO_bits: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_wv -> voice.VO_bits: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_rels -> voice.VO_tier: "never/faint/known" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+selfr.SR_core -> voice.VO_boast: ">0.8 бахвальство" { style.stroke: "#8a2be2" }
+selfr.SR_core -> value.V_pwin: "perceived_pwin bias" { style.stroke: "#8a2be2" }
+state.S_traits -> selfr.SR_core: "pride/bravery/ambition" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+voice.VO_bits -> voice.VO_voice
+voice.VO_tier -> voice.VO_voice
+voice.VO_boast -> voice.VO_voice
+voice.VO_spurn -> voice.VO_voice
+state.S_memory -> voice.VO_voice: "recall память" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- attention feeds Body.attention → theft window in _u_acquire ----
+attn.AT_act -> attn.AT_body
+attn.AT_mult -> attn.AT_body: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_enrich -> attn.AT_body: "perception.vigilance" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+state.S_mode -> attn.AT_act: "mode/on_shift/fear" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+attn.AT_body -> perc.P_body: "attention"
+perc.P_body -> value.V_uacq: "attention<0.4 → take_distracted" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- memory used by llm prompt and recall ----
+llm.L_apply -> mem.M_store: "note/know/say/promise"
+mem.M_recall -> mem.M_rerank: { style: { stroke-dash: 6 } }
+mem.M_w -> mem.M_recall: { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+mem.M_store -> state.S_memory
+state.S_memory -> mem.M_recall
+llm.L_prompt -> mem.M_recall: "notes/mems" { style: { stroke-dash: 3; stroke: "#9ba3ad" } }
+
+# ---- agenda plan → state, advance reads world ----
+llm.L_plan -> state.S_agendas: "new agenda"
+agenda.AG_model -> agenda.AG_adv
+agenda.AG_adv -> agenda.AG_met
+agenda.AG_stub -> agenda.AG_model: { style: { stroke-dash: 6 } }
+agenda.AG_adv -> state.S_agendas: "cursor++/done"
+
+# ---- apply_actions mutates world & attacked victim's mind ----
+llm.L_apply -> state.S_emotion: "victim fear+0.6 (attack)" { style: { stroke-dash: 6; stroke: "#b22222" } }
+llm.L_apply -> state.S_rels: "victim fear/anchored" { style: { stroke-dash: 6; stroke: "#b22222" } }
+llm.L_nudge -> state.S_emotion: "feel ±0.25"
+llm.L_nudge -> state.S_needs: "need ±0.25"
+
+# ---- testbed wiring (kept truthful) ----
+testbed.TB_adv -> testbed.TB_fsm
+testbed.TB_adv -> decay.D_tickN: { style: { stroke-dash: 6 } }
+testbed.TB_adv -> decay.D_tickE: { style: { stroke-dash: 6 } }
+testbed.TB_sim -> action.A_decide: { style: { stroke-dash: 6 } }
+testbed.TB_sim -> appraise.AP_appraise: { style: { stroke-dash: 6 } }
+testbed.TB_brain -> testbed.TB_mod: { style: { stroke-dash: 6 } }
+testbed.TB_brain -> action.A_score: { style: { stroke-dash: 6 } }
+testbed.TB_brain -> action.A_decide: { style: { stroke-dash: 6 } }
+testbed.TB_tools -> mem.M_recall: { style: { stroke-dash: 6 } }
+
+# ---- perception substrate ----
+perc.P_world -> perc.P_perceive
+perc.P_body -> perc.P_perceive
+
+# ---- trade dormant note (no live edge into the tick) ----
+trade.T_worth -> trade.T_deal: { style: { stroke-dash: 6 } }

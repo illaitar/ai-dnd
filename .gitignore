@@ -25,6 +25,10 @@ docs/_build/
 
 # Runtime / local
 *.log
+*.log.*
+*.db-shm
+*.db-wal
+.env
 
 # секреты (API-ключи) — НЕ коммитить
 .secrets/
@@ -34,10 +38,13 @@ docs/_build/
 data/portraits/
 data/maps/
 
-# артефакты симуляции города
+# артефакты симуляции города и рендеры диаграмм
 citysim.gif
 citysim.mp4
 frame_*.png
+docs/diagrams/figma/
+docs/diagrams/npc-brain-*.png
+docs/diagrams/npc-brain-*.svg
 
 tavern_playtest.txt
 data/live.db

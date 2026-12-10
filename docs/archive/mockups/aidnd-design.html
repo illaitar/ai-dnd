@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ru" data-lang="rev" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-DnD · дизайн интерфейса</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,600;1,400&family=Cormorant+Garamond:wght@500;600&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Alegreya:ital,wght@0,500;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  /* ---------- tokens: language × theme ---------- */
+  :root[data-lang="rev"]{--disp:'Spectral',Georgia,serif;--brand:'Spectral',Georgia,serif}
+  :root[data-lang="neath"]{--disp:'EB Garamond',Georgia,serif;--brand:'Cormorant Garamond','EB Garamond',serif}
+  :root[data-lang="wood"]{--disp:'Alegreya',Georgia,serif;--brand:'Alegreya',Georgia,serif}
+
+  :root[data-lang="rev"][data-theme="dark"]{--bg:#23282a;--panel:#2a312e;--panel2:#323a36;--line:#3a423d;--line2:#4a534d;--ink:#d9d1bd;--dim:#95968a;--faint:#666a5f;--acc:#c19a54;--acc2:#7ea38f;--red:#a8503f}
+  :root[data-lang="rev"][data-theme="light"]{--bg:#e7e2d2;--panel:#f0ebdb;--panel2:#f6f2e5;--line:#d5cdb8;--line2:#c7bda2;--ink:#2f2c22;--dim:#6f6a58;--faint:#9a9480;--acc:#8f6b1c;--acc2:#4c7863;--red:#8f3f30}
+  :root[data-lang="neath"][data-theme="dark"]{--bg:#15172a;--panel:#1d2038;--panel2:#252a48;--line:#2b3050;--line2:#3a4066;--ink:#e4e0d3;--dim:#9298b8;--faint:#5e6488;--acc:#cba24e;--acc2:#5fb6c2;--red:#cf5b52}
+  :root[data-lang="neath"][data-theme="light"]{--bg:#e4e4de;--panel:#eeeee7;--panel2:#f5f5ef;--line:#d3d2c6;--line2:#c3c2b2;--ink:#22263a;--dim:#666a84;--faint:#9498ac;--acc:#846320;--acc2:#2f7f8c;--red:#a54339}
+  :root[data-lang="wood"][data-theme="dark"]{--bg:#100e0d;--panel:#191413;--panel2:#221b18;--line:#2c221e;--line2:#3d2f28;--ink:#e6d8bd;--dim:#a1917a;--faint:#6d6051;--acc:#c99a3f;--acc2:#b45047;--red:#b12f2a}
+  :root[data-lang="wood"][data-theme="light"]{--bg:#ddd0b3;--panel:#e8ddc4;--panel2:#efe6cf;--line:#cdbd9c;--line2:#bcaa86;--ink:#241c14;--dim:#6f5f49;--faint:#9a866a;--acc:#8a6417;--acc2:#8a352c;--red:#94241d}
+
+  :root{--sans:-apple-system,"Segoe UI",Roboto,system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--radius:10px}
+
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);
+    transition:background .4s,color .4s;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:26px 22px 90px}
+  a{color:var(--acc)}
+  ::selection{background:var(--acc);color:var(--bg)}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+  /* header + controls */
+  .head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+  .eyebrow{font:600 11px var(--sans);letter-spacing:.17em;text-transform:uppercase;color:var(--acc)}
+  h1{font:600 27px/1.15 var(--brand);margin:3px 0 0;letter-spacing:.01em}
+  .lede{color:var(--dim);max-width:74ch;font-size:14px;line-height:1.7;margin:10px 0 22px}
+  .lede b{color:var(--ink);font-weight:600}
+
+  .bar{position:sticky;top:0;z-index:9;display:flex;gap:16px;flex-wrap:wrap;align-items:center;
+    padding:11px 14px;margin:0 0 26px;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;backdrop-filter:blur(6px)}
+  .grp{display:flex;align-items:center;gap:8px}
+  .grp>.gl{font:600 10px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px;gap:2px}
+  .seg button{border:0;background:transparent;color:var(--dim);padding:6px 12px;border-radius:99px;
+    cursor:pointer;font:500 12.5px var(--sans);transition:all .18s}
+  .seg button.on{background:var(--panel2);color:var(--ink);box-shadow:0 0 0 1px var(--line2)}
+  .seg button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+  .sect{margin:44px 0 0}
+  .sect>h2{font:600 13px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);
+    margin:0 0 14px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+
+  /* ---- app screen ---- */
+  .screenwrap{overflow-x:auto;border-radius:14px}
+  .screen{min-width:840px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    overflow:hidden;box-shadow:0 26px 64px -30px rgba(0,0,0,.55), inset 0 0 100px -40px rgba(0,0,0,.35)}
+  .stop{display:flex;align-items:center;gap:10px;padding:9px 15px;background:var(--panel2);border-bottom:1px solid var(--line)}
+  .brand{font:600 15px var(--brand);color:var(--acc);letter-spacing:.02em}
+  .sloc{font-size:13px;color:var(--dim)}.sloc b{color:var(--ink);font-weight:500}
+  .sright{margin-left:auto;display:flex;align-items:center;gap:13px;font:12.5px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
+  .sright .hp{color:var(--red)}.sright .mp{color:var(--acc2)}.sright .co{color:var(--acc)}
+  .sright .g{color:var(--faint);cursor:pointer}
+
+  .cap{font:600 10px var(--sans);letter-spacing:.11em;text-transform:uppercase;color:var(--faint);margin:0 0 9px}
+  .feed{display:flex;flex-direction:column;gap:13px}
+  .m{font:16px/1.62 var(--disp)}
+  .m-narr{color:var(--ink)}
+  .m-npc{color:var(--ink)}.m-npc .who{color:var(--acc);font-weight:600}
+  .m-you{color:var(--ink);border-left:2px solid var(--acc);padding-left:12px;opacity:.94}
+  .m-you .who{color:var(--dim);font-style:italic}
+  .m-dice{font:12px var(--mono);color:var(--acc2);letter-spacing:.02em}
+  .m-over{position:relative;padding-left:12px}
+  .m-over::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:2px;border-radius:2px}
+  .o1{color:var(--ink)}.o1::before{background:var(--ink)}
+  .o2{color:var(--dim)}.o2::before{background:var(--dim)}
+  .o3{color:var(--faint);font-style:italic}.o3::before{background:var(--faint)}
+  .m-over .who{font-weight:600}
+
+  .inbar{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+  .inbar .ph{color:var(--faint);font:15px var(--disp);flex:1}
+  .inbar .go{width:30px;height:30px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--acc);display:flex;align-items:center;justify-content:center;font-size:15px}
+
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:12px 13px}
+  .rail{display:flex;flex-direction:column;gap:15px}
+  .locard .nm{font:500 15px var(--disp);color:var(--ink)}
+  .locard .kd{font-size:11.5px;color:var(--dim);margin-top:1px}
+  .waylist{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+  .way{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;color:var(--dim);cursor:pointer}
+  .way b{color:var(--ink);font-weight:500}.way .arw{margin-left:auto;color:var(--acc)}
+  .stat{display:flex;align-items:center;gap:9px;margin-bottom:9px}
+  .stat .lbl{font-size:12px;color:var(--dim);width:54px}
+  .stat .barb{flex:1;height:6px;background:var(--panel);border-radius:99px;overflow:hidden;border:1px solid var(--line)}
+  .stat .barb>i{display:block;height:100%;border-radius:99px}
+  .stat .val{font:11.5px var(--mono);color:var(--faint);width:36px;text-align:right;font-variant-numeric:tabular-nums}
+  .item{display:flex;align-items:center;gap:9px;padding:7px 0;border-top:1px solid var(--line)}
+  .item:first-of-type{border-top:0}
+  .item .ic{width:26px;height:26px;border-radius:6px;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:13px;flex:none}
+  .item .nm{font-size:13.5px;color:var(--ink)}.item .sub{font-size:11px;color:var(--faint)}
+  .item .q{color:var(--dim);font-style:italic}
+  .job{padding:8px 0;border-top:1px solid var(--line)}.job:first-of-type{border-top:0}
+  .job .t{font-size:13px;color:var(--ink)}.job .mm{font-size:11px;color:var(--acc);margin-top:2px}
+  .mapframe{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;position:relative}
+  .mapframe svg{display:block;width:100%;height:100%}
+  .zbadge{position:absolute;right:8px;bottom:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 8px;font:11px var(--mono);color:var(--dim)}
+
+  .lay{display:none;padding:14px}
+  .screen[data-layout="a"] .lay.a{display:grid;grid-template-columns:186px minmax(0,1fr) 214px;gap:14px}
+  .screen[data-layout="b"] .lay.b{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;height:440px;padding:0}
+  .screen[data-layout="c"] .lay.c{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  .lay.a .center{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .lay.a .mapframe{height:150px}
+  .lay.b .mapcol{position:relative;background:var(--panel);border-right:1px solid var(--line)}
+  .lay.b .eventcard{position:absolute;left:18px;right:18px;bottom:18px;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:14px;box-shadow:0 20px 50px -24px rgba(0,0,0,.6);max-height:66%;overflow:auto}
+  .lay.b .side{padding:14px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+  .lay.c .col{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}
+  .lay.c .mapframe{height:132px}
+  .caphint{font-size:12.5px;color:var(--faint);margin:11px 3px 0;line-height:1.55}
+
+  /* settings */
+  .setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .setcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px}
+  .setcard h3{font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--acc);margin:0 0 13px}
+  .row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+  .row:first-of-type{border-top:0}
+  .row .rl{font-size:13.5px;color:var(--ink);flex:1}
+  .row .rl small{display:block;color:var(--faint);font-size:11px;margin-top:1px}
+  .sw{width:38px;height:22px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);position:relative;cursor:pointer;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dim);transition:.2s}
+  .sw.on{background:var(--acc)}.sw.on::after{left:18px;background:var(--bg)}
+  .slider{flex:none;width:120px;height:6px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);position:relative}
+  .slider>i{position:absolute;top:-5px;width:15px;height:15px;border-radius:50%;background:var(--acc);border:2px solid var(--panel)}
+  .slider>b{position:absolute;left:0;top:0;bottom:0;background:var(--acc);opacity:.4;border-radius:99px}
+  .segsm{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .segsm span{padding:4px 10px;font-size:12px;color:var(--dim);cursor:pointer}
+  .segsm span.on{background:var(--acc);color:var(--bg)}
+
+  /* taxonomy + tokens */
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:720px){.two{grid-template-columns:1fr}}
+  .legend .card{padding:14px 16px}
+  .lrow{display:flex;gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+  .lrow:first-of-type{border-top:0}
+  .lrow .k{font:600 10px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--faint);width:104px;flex:none;padding-top:3px}
+  .swrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+  .swrow div{display:flex;flex-direction:column;align-items:center;gap:5px;font:10px var(--mono);color:var(--faint)}
+  .swrow i{width:34px;height:34px;border-radius:8px;border:1px solid var(--line2)}
+
+  .foot{margin-top:44px;padding-top:22px;border-top:1px solid var(--line);color:var(--dim);font-size:13.5px;line-height:1.75;max-width:76ch}
+  .foot b{color:var(--ink);font-weight:600}
+  ol.next{margin:6px 0 0;padding-left:20px}
+  ol.next li{margin:5px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="head">
+    <div>
+      <div class="eyebrow">AI-DnD · интерфейс</div>
+      <h1>Дизайн-макет: язык, раскладка, тема</h1>
+    </div>
+  </div>
+  <p class="lede">Живой макет. Переключай <b>язык</b> (по игре-образцу), <b>раскладку</b> экрана и
+  <b>тему</b> — всё меняется на месте. Одна сцена в «Гнилом зубе». Ниже — экран настроек, лист героя,
+  разбор реплик и токены системы. Шрифты настоящие (страница открыта локально).</p>
+
+  <div class="bar">
+    <div class="grp"><span class="gl">Язык</span><div class="seg" id="segLang">
+      <button data-v="rev" class="on">Реваколь</button>
+      <button data-v="neath">Подземье</button>
+      <button data-v="wood">Гравюра</button></div></div>
+    <div class="grp"><span class="gl">Раскладка</span><div class="seg" id="segLay">
+      <button data-v="a" class="on">A · чтение</button>
+      <button data-v="b">B · карта</button>
+      <button data-v="c">C · 3 столбца</button></div></div>
+    <div class="grp"><span class="gl">Тема</span><div class="seg" id="segTheme">
+      <button data-v="dark" class="on">Ночь</button>
+      <button data-v="light">День</button></div></div>
+  </div>
+
+  <!-- ============ live screen ============ -->
+  <div class="screenwrap"><div class="screen" id="screen" data-layout="a">
+    <div class="stop">
+      <span class="brand">✦ AI-DnD</span>
+      <span class="sloc"><b>Таверна «Гнилой зуб»</b> · общий зал</span>
+      <span class="sright"><span>вечер · 19:40</span><span>дождь</span>
+        <span class="hp">♥ 18/18</span><span class="mp">✦ 12/14</span><span class="co">12 зм</span><span class="g">⚙</span></span>
+    </div>
+
+    <!-- A -->
+    <div class="lay a">
+      <div class="rail">
+        <div class="mapframe map-a" style="height:150px"></div>
+        <div class="card locard"><div class="nm">Гнилой зуб</div><div class="kd">таверна · перекрёсток</div>
+          <div class="waylist"><div class="way"><b>Площадь</b><span class="arw">→</span></div>
+            <div class="way"><b>Кузница</b><span class="arw">→</span></div>
+            <div class="way"><b>Храм</b><span class="arw">→</span></div></div></div>
+      </div>
+      <div class="center">
+        <div><div class="cap">повествование</div>
+          <div class="feed">
+            <div class="m m-narr">Ты входишь в общий зал. У очага трещит огонь, пахнет элем и мокрой шерстью; где-то поскрипывает точильный камень.</div>
+            <div class="m m-over o1"><span class="who">Бородатый дворф</span> — торговцу: «Гоблинов выбили, а добро-то их где? Третий день жду караван».</div>
+            <div class="m m-over o2">…золото… не верю ему… …к старосте до темна…</div>
+            <div class="m m-over o3">У дальнего стола о чём-то негромко спорят.</div>
+            <div class="m m-npc"><span class="who">Ланн, трактирщик:</span> «Добрый вечер, путник! Пива с дороги?»</div>
+            <div class="m m-you"><span class="who">Ты:</span> подхожу к стойке и спрашиваю Ланна про караван.</div>
+            <div class="m m-dice">Восприятие · 14 + 2 ≥ 12 — успех</div>
+          </div></div>
+        <div class="inbar"><span class="ph">что делаешь?</span><span class="go">→</span></div>
+      </div>
+      <div class="rail">
+        <div class="card"><div class="cap">герой</div>
+          <div class="stat"><span class="lbl">Здоровье</span><span class="barb"><i style="width:100%;background:var(--red)"></i></span><span class="val">18/18</span></div>
+          <div class="stat"><span class="lbl">Мана</span><span class="barb"><i style="width:86%;background:var(--acc2)"></i></span><span class="val">12/14</span></div>
+          <div class="stat"><span class="lbl">Голод</span><span class="barb"><i style="width:40%;background:var(--acc)"></i></span><span class="val">40%</span></div>
+          <div class="stat"><span class="lbl">Силы</span><span class="barb"><i style="width:70%;background:var(--acc2)"></i></span><span class="val">70%</span></div></div>
+        <div class="card"><div class="cap">сумка · 12 зм</div>
+          <div class="item"><span class="ic">⚔</span><span><div class="nm">Ржавый меч</div><div class="sub">оружие</div></span></div>
+          <div class="item"><span class="ic">◈</span><span><div class="nm">Кошель <span class="q">— на вид пуст?</span></div><div class="sub">не осмотрено</div></span></div>
+          <div class="item"><span class="ic">▤</span><span><div class="nm">Вяленое мясо ×3</div><div class="sub">еда</div></span></div></div>
+        <div class="card"><div class="cap">дела</div>
+          <div class="job"><div class="t">Найти пропавший караван</div><div class="mm">гильдия · 20 зм</div></div>
+          <div class="job"><div class="t">Крысы в погребе у Ланна</div><div class="mm">слух</div></div></div>
+      </div>
+    </div>
+
+    <!-- B -->
+    <div class="lay b">
+      <div class="mapcol map-b">
+        <div class="eventcard">
+          <div class="cap">повествование</div>
+          <div class="feed">
+            <div class="m m-narr" style="font-size:15px">У очага трещит огонь; пахнет элем. Народ судачит про гоблинов.</div>
+            <div class="m m-over o1" style="font-size:15px"><span class="who">Дворф</span>: «Гоблинов выбили, а добро их где?»</div>
+            <div class="m m-over o2" style="font-size:15px">…золото… не верю ему…</div>
+            <div class="m m-npc" style="font-size:15px"><span class="who">Ланн:</span> «Пива с дороги, путник?»</div>
+          </div>
+          <div class="inbar" style="margin-top:12px"><span class="ph">что делаешь?</span><span class="go">→</span></div>
+        </div>
+        <div class="zbadge">100% · перекрёсток</div>
+      </div>
+      <div class="side">
+        <div class="card"><div class="cap">герой</div>
+          <div class="stat"><span class="lbl">Здоровье</span><span class="barb"><i style="width:100%;background:var(--red)"></i></span><span class="val">18/18</span></div>
+          <div class="stat"><span class="lbl">Мана</span><span class="barb"><i style="width:86%;background:var(--acc2)"></i></span><span class="val">12/14</span></div></div>
+        <div class="card"><div class="cap">сумка</div>
+          <div class="item"><span class="ic">⚔</span><span><div class="nm">Ржавый меч</div></span></div>
+          <div class="item"><span class="ic">◈</span><span><div class="nm">Кошель</div></span></div></div>
+        <div class="card"><div class="cap">дела</div>
+          <div class="job"><div class="t">Пропавший караван</div><div class="mm">гильдия · 20 зм</div></div></div>
+      </div>
+    </div>
+
+    <!-- C -->
+    <div class="lay c">
+      <div class="col"><div class="cap">карта</div>
+        <div class="mapframe map-c" style="height:132px"></div>
+        <div class="waylist"><div class="way"><b>Площадь</b><span class="arw">→</span></div>
+          <div class="way"><b>Кузница</b><span class="arw">→</span></div></div>
+        <div class="locard"><div class="nm" style="font-size:14px">Гнилой зуб</div><div class="kd">таверна</div></div></div>
+      <div class="col"><div class="cap">повествование</div>
+        <div class="feed" style="flex:1">
+          <div class="m m-narr" style="font-size:15px">Ты входишь в общий зал. У очага трещит огонь, пахнет элем.</div>
+          <div class="m m-over o1" style="font-size:15px"><span class="who">Дворф</span>: «Гоблинов выбили, а добро их где?»</div>
+          <div class="m m-over o2" style="font-size:15px">…золото… не верю ему…</div>
+          <div class="m m-npc" style="font-size:15px"><span class="who">Ланн:</span> «Пива с дороги?»</div>
+          <div class="m m-you" style="font-size:15px"><span class="who">Ты:</span> спрашиваю про караван.</div></div>
+        <div class="inbar"><span class="ph">что делаешь?</span><span class="go">→</span></div></div>
+      <div class="col"><div class="cap">сцена</div>
+        <div style="font:italic 12.5px/1.5 var(--disp);color:var(--faint)">Слышно: очаг, точильный камень, гул голосов.</div>
+        <div><div class="cap" style="margin-bottom:6px">герой</div>
+          <div class="stat"><span class="lbl">Здор.</span><span class="barb"><i style="width:100%;background:var(--red)"></i></span><span class="val">18/18</span></div>
+          <div class="stat"><span class="lbl">Мана</span><span class="barb"><i style="width:86%;background:var(--acc2)"></i></span><span class="val">12/14</span></div></div>
+        <div><div class="cap" style="margin-bottom:6px">сумка</div>
+          <div class="item"><span class="ic">⚔</span><span><div class="nm">Ржавый меч</div></span></div>
+          <div class="item"><span class="ic">▤</span><span><div class="nm">Вяленое мясо ×3</div></span></div></div></div>
+    </div>
+  </div></div>
+  <p class="caphint" id="layhint"></p>
+
+  <!-- ============ settings ============ -->
+  <div class="sect"><h2>Экран настроек — то, чего не хватало</h2>
+    <div class="setgrid">
+      <div class="setcard"><h3>Оформление</h3>
+        <div class="row"><span class="rl">Тема<small>тёмная / светлая</small></span><div class="segsm"><span class="on">Ночь</span><span>День</span></div></div>
+        <div class="row"><span class="rl">Размер текста</span><div class="slider" style="width:110px"><b style="width:55%"></b><i style="left:55%"></i></div></div>
+        <div class="row"><span class="rl">Ширина колонки<small>комфорт чтения</small></span><div class="slider" style="width:110px"><b style="width:64%"></b><i style="left:64%"></i></div></div>
+        <div class="row"><span class="rl">Плотность</span><div class="segsm"><span>Плотно</span><span class="on">Обычно</span><span>Просторно</span></div></div>
+      </div>
+      <div class="setcard"><h3>Звук</h3>
+        <div class="row"><span class="rl">Общая громкость</span><div class="slider" style="width:110px"><b style="width:72%"></b><i style="left:72%"></i></div></div>
+        <div class="row"><span class="rl">Очаг и окружение<small>потрескивает, гул зала</small></span><div class="slider" style="width:110px"><b style="width:50%"></b><i style="left:50%"></i></div></div>
+        <div class="row"><span class="rl">Голоса рядом<small>подслушанные разговоры</small></span><div class="slider" style="width:110px"><b style="width:80%"></b><i style="left:80%"></i></div></div>
+        <div class="row"><span class="rl">Музыка</span><div class="slider" style="width:110px"><b style="width:35%"></b><i style="left:35%"></i></div></div>
+      </div>
+      <div class="setcard"><h3>Повествование</h3>
+        <div class="row"><span class="rl">Длина описаний</span><div class="segsm"><span>Кратко</span><span class="on">Средне</span><span>Подробно</span></div></div>
+        <div class="row"><span class="rl">Печатать текст<small>эффект пишущей машинки</small></span><div class="sw"></div></div>
+        <div class="row"><span class="rl">Показывать броски костей</span><div class="sw on"></div></div>
+        <div class="row"><span class="rl">Подсказки восприятия<small>что чувствуют NPC</small></span><div class="sw on"></div></div>
+      </div>
+      <div class="setcard"><h3>Доступность</h3>
+        <div class="row"><span class="rl">Шрифт для дислексии</span><div class="sw"></div></div>
+        <div class="row"><span class="rl">Высокий контраст</span><div class="sw"></div></div>
+        <div class="row"><span class="rl">Меньше движения</span><div class="sw"></div></div>
+      </div>
+      <div class="setcard"><h3>Мир и аккаунт</h3>
+        <div class="row"><span class="rl">Новый мир<small>стереть прогресс, сгенерировать город</small></span><span style="color:var(--red);font-size:12.5px;cursor:pointer">Начать →</span></div>
+        <div class="row"><span class="rl">Лимит ИИ на сегодня</span><span style="font:12px var(--mono);color:var(--dim)">64 / 120</span></div>
+        <div class="row"><span class="rl">Скачать лог сессии</span><span style="color:var(--acc);font-size:12.5px;cursor:pointer">⭳ лог</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ taxonomy + tokens ============ -->
+  <div class="sect"><h2>Реплики и токены</h2>
+    <div class="two">
+      <div class="legend"><div class="card">
+        <div class="cap" style="margin-bottom:12px">типы реплик в ленте</div>
+        <div class="lrow"><span class="k">Рассказчик</span><span class="m m-narr" style="font-size:14px">Прозаичное описание сцены.</span></div>
+        <div class="lrow"><span class="k">Речь NPC</span><span class="m m-npc" style="font-size:14px"><span class="who">Ланн:</span> «имя цветом акцента».</span></div>
+        <div class="lrow"><span class="k">Ты</span><span class="m m-you" style="font-size:14px"><span class="who">Ты:</span> твоё действие.</span></div>
+        <div class="lrow"><span class="k">Слышно · L1</span><span class="m m-over o1" style="font-size:14px">Рядом — дословно.</span></div>
+        <div class="lrow"><span class="k">Слышно · L2</span><span class="m m-over o2" style="font-size:14px">…обрывки…</span></div>
+        <div class="lrow"><span class="k">Слышно · L3</span><span class="m m-over o3" style="font-size:14px">Где-то спорят.</span></div>
+        <div class="lrow"><span class="k">Кости</span><span class="m m-dice">14 + 2 ≥ 12 — успех</span></div>
+      </div></div>
+      <div><div class="card">
+        <div class="cap" style="margin-bottom:12px">палитра текущего языка</div>
+        <div class="swrow">
+          <div><i style="background:var(--bg)"></i>ground</div>
+          <div><i style="background:var(--panel2)"></i>panel</div>
+          <div><i style="background:var(--ink)"></i>ink</div>
+          <div><i style="background:var(--dim)"></i>dim</div>
+          <div><i style="background:var(--faint)"></i>faint</div>
+          <div><i style="background:var(--acc)"></i>accent</div>
+          <div><i style="background:var(--acc2)"></i>accent₂</div>
+          <div><i style="background:var(--red)"></i>danger</div>
+        </div>
+        <div class="cap" style="margin:16px 0 8px">гарнитуры</div>
+        <div style="font:400 20px var(--disp);color:var(--ink)">Повествование — серифная антиква</div>
+        <div style="font:400 13px var(--sans);color:var(--dim);margin-top:6px">Интерфейс и метки — системный гротеск · <span style="font-family:var(--mono)">цифры — моно</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <b>Как это убирает «рваность»:</b> всё построено на одном наборе токенов (цвет · шрифт · шаг ·
+    радиус). Смена языка или темы — это переопределение токенов, разметка не трогается. Три оттенка
+    серого для подслушанного берутся из ink/dim/faint самого языка — звуковой градиент читается
+    в любой палитре.
+    <b>Дальше, когда выберешь язык + раскладку:</b>
+    <ol class="next">
+      <li>соберу выбранную раскладку набело, с настоящими шрифтами и тёмной+светлой темой;</li>
+      <li>лист героя целиком (нужды, эмоции, навыки, увечья, репутация — из системы npc-brain);</li>
+      <li>карту, сумку (предмет «может лгать» до осмотра), доску дел, круг магии, бой;</li>
+      <li>вынесу инлайновые стили в общие токены и компоненты — и запишу спецификацию.</li>
+    </ol>
+  </div>
+
+</div>
+
+<script>
+  var svgns="http://www.w3.org/2000/svg";
+  function cityMap(el,w,h){
+    if(!el||el.dataset.done)return; el.dataset.done="1";
+    var s=document.createElementNS(svgns,'svg'); s.setAttribute('viewBox','0 0 '+w+' '+h);
+    var N=[[w*.22,h*.30],[w*.55,h*.22],[w*.80,h*.44],[w*.50,h*.55],[w*.28,h*.72],[w*.72,h*.78]];
+    var E=[[0,1],[1,2],[1,3],[3,4],[3,5],[0,4],[2,5]];
+    E.forEach(function(e){var l=document.createElementNS(svgns,'line');
+      l.setAttribute('x1',N[e[0]][0]);l.setAttribute('y1',N[e[0]][1]);
+      l.setAttribute('x2',N[e[1]][0]);l.setAttribute('y2',N[e[1]][1]);
+      l.style.stroke='var(--faint)';l.setAttribute('stroke-width','1.4');l.setAttribute('opacity','.5');s.appendChild(l);});
+    N.forEach(function(n,i){var here=i===3;var c=document.createElementNS(svgns,'circle');
+      c.setAttribute('cx',n[0]);c.setAttribute('cy',n[1]);c.setAttribute('r',here?6:3.4);
+      c.style.fill=here?'var(--acc)':'var(--dim)';
+      if(here){c.style.stroke='var(--acc)';c.setAttribute('stroke-opacity','.35');c.setAttribute('stroke-width','6');}
+      s.appendChild(c);});
+    el.appendChild(s);
+  }
+  function maps(){document.querySelectorAll('.map-a').forEach(function(e){cityMap(e,186,150)});
+    document.querySelectorAll('.map-b').forEach(function(e){cityMap(e,600,440)});
+    document.querySelectorAll('.map-c').forEach(function(e){cityMap(e,150,132)});}
+  maps();
+
+  var hints={a:'A · Чтение в центре. Повествование — главный столбец; карта и лист героя по бортам. На телефоне борта → нижние вкладки.',
+    b:'B · Карта — главная поверхность; сцена всплывает карточкой. Атмосферно для путешествий, тесно для долгих диалогов.',
+    c:'C · Три равных столбца — нынешняя раскладка под единой системой. Знакомо, но колонка чтения узкая.'};
+  document.getElementById('layhint').textContent=hints.a;
+
+  function wire(seg,attr,after){document.getElementById(seg).addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b)return;
+    this.querySelectorAll('button').forEach(function(x){x.classList.remove('on')}); b.classList.add('on');
+    var v=b.dataset.v; if(attr==='layout'){document.getElementById('screen').dataset.layout=v;}
+    else{document.documentElement.dataset[attr]=v;}
+    if(after)after(v);
+  });}
+  wire('segLang','lang');
+  wire('segLay','layout',function(v){document.getElementById('layhint').textContent=hints[v];});
+  wire('segTheme','theme');
+</script>
+</body>
+</html>

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-DnD · карта (густой граф)</title>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#23282a;--panel:#2a312e;--panel2:#323a36;--line:#3a423d;--line2:#4a534d;
+    --ink:#d9d1bd;--dim:#95968a;--faint:#666a5f;--acc:#c19a54;--acc2:#7ea38f;--red:#a8503f;
+    --disp:'Spectral',Georgia,serif;--sans:-apple-system,"Segoe UI",Roboto,system-ui,sans-serif;--mono:ui-monospace,Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:#191d1e;color:var(--ink);font:15px/1.6 var(--sans);
+    display:flex;flex-wrap:wrap;gap:32px;justify-content:center;padding:32px 18px 70px}
+  .col{max-width:430px}
+  .eyebrow{font:600 11px var(--sans);letter-spacing:.17em;text-transform:uppercase;color:var(--acc)}
+  h1{font:600 23px/1.2 var(--disp);margin:4px 0 10px}
+  p.lede{color:var(--dim);font-size:14px;line-height:1.7}
+  p.lede b{color:var(--ink)}
+  .mech{margin:20px 0 0;padding:0;list-style:none}
+  .mech li{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+  .mech .n{font:600 12px var(--mono);color:var(--acc);flex:none;width:20px}
+  .mech b{color:var(--ink)}.mech small{color:var(--dim);font-size:13px}
+
+  .phone{width:346px;flex:none;background:var(--bg);border:1px solid var(--line2);border-radius:26px;
+    overflow:hidden;box-shadow:0 34px 80px -30px rgba(0,0,0,.7);position:relative}
+  .pbar{display:flex;align-items:center;gap:8px;padding:11px 15px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .pbar .b{font:600 14px var(--disp);color:var(--acc)}
+  .pbar .loc{font-size:12.5px;color:var(--dim)}.pbar .loc b{color:var(--ink);font-weight:500}
+  .pbar .r{margin-left:auto;font:12px var(--mono);color:var(--dim)}
+
+  .mapview{position:relative;height:400px;background:var(--bg);overflow:hidden;touch-action:none;cursor:grab}
+  .mapview.pan{cursor:grabbing}
+  .mapview svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .zoom{position:absolute;left:10px;bottom:10px;display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .zoom button{border:0;background:transparent;color:var(--dim);width:34px;height:32px;font-size:17px;cursor:pointer}
+  .zoom button:active{background:var(--panel2)}
+  .hint{position:absolute;right:10px;bottom:12px;font-size:11px;color:var(--faint);background:rgba(0,0,0,.3);padding:4px 9px;border-radius:8px;pointer-events:none;max-width:170px;text-align:right}
+
+  .confirm{position:absolute;left:12px;right:12px;bottom:12px;background:var(--panel2);border:1px solid var(--acc2);
+    border-radius:13px;padding:12px 13px;display:flex;align-items:center;gap:11px;
+    transform:translateY(130%);transition:transform .22s;box-shadow:0 18px 40px -20px rgba(0,0,0,.7)}
+  .confirm.on{transform:none}
+  .confirm .txt{flex:1;min-width:0}
+  .confirm .nm{font:500 15px var(--disp);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .confirm .sub{font:11.5px var(--mono);color:var(--dim);margin-top:1px}
+  .confirm button{border:0;border-radius:9px;padding:10px 15px;font:600 13px var(--sans);cursor:pointer;flex:none}
+  .confirm .go{background:var(--acc);color:var(--bg)}
+  .confirm .go2{background:transparent;color:var(--acc2);border:1px solid var(--line2)}
+  .confirm .x{background:transparent;color:var(--faint);padding:10px 8px}
+</style>
+</head>
+<body>
+
+<div class="col">
+  <div class="eyebrow">AI-DnD · навигация · настоящая модель</div>
+  <h1>Густой граф: любой участок, любой дом</h1>
+  <p class="lede">Дороги нарезаны на точки-сегменты — можно встать на <b>каждый</b> участок. У каждого
+  дома своя дверь → вход внутрь. Целей — сотни, списком не выбрать. Значит: <b>жми примерно</b>,
+  карта сама берёт ближайший узел (участок дороги <i>или</i> дверь дома) и снизу спрашивает.</p>
+  <ul class="mech">
+    <li><span class="n">1</span><span><b>Тап куда угодно → ближайший узел.</b> <small>Не нужно попадать в точку. Ближайший участок дороги или дом.</small></span></li>
+    <li><span class="n">2</span><span><b>Дом или дорога — понятно снизу.</b> <small>Ближе дом → «Войти» + «ко входу». Ближе дорога → «Идти сюда · N мин».</small></span></li>
+    <li><span class="n">3</span><span><b>Тащи — двигай карту. Колесо/щипок — зум.</b> <small>Pointer-события: работает и мышью, и пальцем (нынешний код на mouse-событиях — на телефоне ломается).</small></span></li>
+    <li><span class="n">4</span><span><b>Или просто напиши</b> <small>«иду к кузнице» — свободный ввод проложит A*-путь без карты.</small></span></li>
+  </ul>
+</div>
+
+<div class="phone">
+  <div class="pbar"><span class="b">✦</span><span class="loc">на дороге · <b>у перекрёстка</b></span><span class="r">вечер · 19:40</span></div>
+  <div class="mapview" id="mv">
+    <svg id="svg"></svg>
+    <div class="zoom"><button onclick="zoom(1/1.3)">−</button><button onclick="zoom(1.3)">+</button></div>
+    <div class="hint">жми примерно — возьмётся ближайшее</div>
+    <div class="confirm" id="cf">
+      <div class="txt"><div class="nm" id="cfnm">—</div><div class="sub" id="cfsub"></div></div>
+      <button class="go2" id="cf2" style="display:none" onclick="goEntrance()">ко входу</button>
+      <button class="go" id="cf1" onclick="commit()">Идти →</button>
+      <button class="x" onclick="clearSel()">✕</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  var NS="http://www.w3.org/2000/svg";
+  // ---- build a dense street graph: jittered crossroads, subdivided roads (POINT nodes), houses ----
+  var nodes=[], houses=[], edges=[];
+  (function build(){
+    var cr=[], GX=3, GY=3, W=560, H=520, m=70;
+    for(var gy=0;gy<GY;gy++)for(var gx=0;gx<GX;gx++){
+      var x=m+gx*(W-2*m)/(GX-1)+(Math.random()*40-20);
+      var y=m+gy*(H-2*m)/(GY-1)+(Math.random()*40-20);
+      var id=nodes.length; nodes.push({x:x,y:y,kind:'cr'}); cr.push(id);
+    }
+    function road(a,b){ // subdivide into POINT nodes
+      var A=nodes[a],B=nodes[b],seg=3,prev=a;
+      for(var k=1;k<seg;k++){
+        var t=k/seg, id=nodes.length;
+        nodes.push({x:A.x+(B.x-A.x)*t+(Math.random()*16-8),y:A.y+(B.y-A.y)*t+(Math.random()*16-8),kind:'pt'});
+        edges.push([prev,id]); prev=id;
+      }
+      edges.push([prev,b]);
+    }
+    for(var gy=0;gy<GY;gy++)for(var gx=0;gx<GX;gx++){
+      var i=gy*GX+gx;
+      if(gx<GX-1)road(cr[i],cr[i+1]);
+      if(gy<GY-1)road(cr[i],cr[i+GX]);
+    }
+    // houses hung off road points
+    var names=['Кузница','Лавка тканей','Дом Ланна','Пекарня','Дом старосты','Оружейник',
+      'Знахарка','Дубильня','Дом','Дом','Постоялый двор','Храм'];
+    var pts=nodes.map(function(n,i){return i}).filter(function(i){return nodes[i].kind==='pt'});
+    for(var h=0;h<12;h++){
+      var pi=pts[(h*7+3)%pts.length], p=nodes[pi];
+      var ang=(h*1.9), off=26+(h%2)*6;
+      houses.push({x:p.x+Math.cos(ang)*off, y:p.y+Math.sin(ang)*off, door:pi, name:names[h%names.length]});
+    }
+  })();
+  var player={node: nodes.findIndex(function(n){return n.kind==='cr'})}; // start at a crossroad
+  var sel=null; // {kind:'road'|'house', node, name}
+
+  // ---- camera (viewBox) ----
+  var svg=document.getElementById('svg'), mv=document.getElementById('mv');
+  var vb=[0,0,560,520]; // x,y,w,h
+  function fit(){var p=nodes[player.node]; vb=[p.x-150,p.y-165,300,330]; draw();}
+  function apply(){svg.setAttribute('viewBox',vb.join(' '));}
+  function zoom(f,cx,cy){
+    var r=mv.getBoundingClientRect();
+    var wx=(cx==null)?vb[0]+vb[2]/2:vb[0]+(cx-r.left)/r.width*vb[2];
+    var wy=(cy==null)?vb[1]+vb[3]/2:vb[1]+(cy-r.top)/r.height*vb[3];
+    var nw=Math.min(560,Math.max(120,vb[2]/f)), nh=nw*(vb[3]/vb[2]);
+    vb[0]=wx-(wx-vb[0])*(nw/vb[2]); vb[1]=wy-(wy-vb[1])*(nh/vb[3]); vb[2]=nw; vb[3]=nh; apply();
+  }
+  function screenToWorld(sx,sy){var r=mv.getBoundingClientRect();
+    return [vb[0]+(sx-r.left)/r.width*vb[2], vb[1]+(sy-r.top)/r.height*vb[3]];}
+
+  function nearestNode(wx,wy){var b=-1,bd=1e18;nodes.forEach(function(n,i){
+    var d=(n.x-wx)*(n.x-wx)+(n.y-wy)*(n.y-wy);if(d<bd){bd=d;b=i;}});return {i:b,d:Math.sqrt(bd)};}
+  function nearestHouse(wx,wy){var b=-1,bd=1e18;houses.forEach(function(h,i){
+    var d=(h.x-wx)*(h.x-wx)+(h.y-wy)*(h.y-wy);if(d<bd){bd=d;b=i;}});return {i:b,d:Math.sqrt(bd)};}
+
+  function pathTo(nid){ // toy BFS over edges → node list (illustrates A*)
+    var adj={};edges.forEach(function(e){(adj[e[0]]=adj[e[0]]||[]).push(e[1]);(adj[e[1]]=adj[e[1]]||[]).push(e[0]);});
+    var q=[player.node],prev={},seen={};seen[player.node]=1;
+    while(q.length){var u=q.shift();if(u===nid)break;(adj[u]||[]).forEach(function(v){if(!seen[v]){seen[v]=1;prev[v]=u;q.push(v);}});}
+    var path=[nid],c=nid;while(prev[c]!=null){c=prev[c];path.unshift(c);}return path;
+  }
+  function tap(sx,sy){
+    var w=screenToWorld(sx,sy), nn=nearestNode(w[0],w[1]), nh=nearestHouse(w[0],w[1]);
+    if(nh.i>=0 && nh.d < nn.d+10 && nh.d < 40){ // a house is closest → offer entry
+      var h=houses[nh.i]; sel={kind:'house',node:h.door,name:h.name,hi:nh.i};
+    } else {
+      sel={kind:'road',node:nn.i,name:nodes[nn.i].kind==='cr'?'Перекрёсток':'Участок дороги'};
+    }
+    draw(); showConfirm();
+  }
+  function steps(nid){return Math.max(1,pathTo(nid).length-1);}
+  function showConfirm(){
+    var cf=document.getElementById('cf');
+    if(!sel){cf.classList.remove('on');return;}
+    document.getElementById('cfnm').textContent = sel.kind==='house'?('«'+sel.name+'»'):sel.name;
+    document.getElementById('cfsub').textContent = '~'+steps(sel.node)+' мин'+(sel.kind==='house'?' · дверь рядом':'');
+    document.getElementById('cf2').style.display = sel.kind==='house'?'':'none';
+    document.getElementById('cf1').textContent = sel.kind==='house'?'Войти':'Идти →';
+    cf.classList.add('on');
+  }
+  function commit(){ if(!sel)return; player.node=sel.node;
+    var lbl = sel.kind==='house' ? ('внутри · '+sel.name) : (nodes[sel.node].kind==='cr'?'у перекрёстка':'на дороге');
+    document.querySelector('.pbar .loc').innerHTML = (sel.kind==='house'?'':'на дороге · ')+'<b>'+lbl.replace('внутри · ','').replace('на дороге','участок')+'</b>';
+    if(sel.kind==='house')document.querySelector('.pbar .loc').innerHTML='внутри · <b>'+sel.name+'</b>';
+    sel=null; draw(); showConfirm();
+  }
+  function goEntrance(){ if(!sel)return; sel.kind='road'; sel.name='Ко входу'; commit(); }
+  function clearSel(){sel=null;draw();showConfirm();}
+
+  function draw(){
+    apply(); svg.innerHTML='';
+    edges.forEach(function(e){var a=nodes[e[0]],b=nodes[e[1]];var l=document.createElementNS(NS,'line');
+      l.setAttribute('x1',a.x);l.setAttribute('y1',a.y);l.setAttribute('x2',b.x);l.setAttribute('y2',b.y);
+      l.style.stroke='var(--line2)';l.setAttribute('stroke-width','5');l.setAttribute('stroke-linecap','round');svg.appendChild(l);});
+    // route preview
+    if(sel){var pth=pathTo(sel.node);for(var i=1;i<pth.length;i++){var a=nodes[pth[i-1]],b=nodes[pth[i]];
+      var l=document.createElementNS(NS,'line');l.setAttribute('x1',a.x);l.setAttribute('y1',a.y);l.setAttribute('x2',b.x);l.setAttribute('y2',b.y);
+      l.style.stroke='var(--acc2)';l.setAttribute('stroke-width','4');l.setAttribute('stroke-dasharray','2 6');l.setAttribute('stroke-linecap','round');svg.appendChild(l);}}
+    // road nodes (small — you don't aim at them)
+    nodes.forEach(function(n){var c=document.createElementNS(NS,'circle');c.setAttribute('cx',n.x);c.setAttribute('cy',n.y);
+      c.setAttribute('r',n.kind==='cr'?3.2:2);c.style.fill='var(--faint)';svg.appendChild(c);});
+    // houses
+    houses.forEach(function(h,i){var g=document.createElementNS(NS,'g');
+      var rc=document.createElementNS(NS,'rect');rc.setAttribute('x',h.x-8);rc.setAttribute('y',h.y-8);rc.setAttribute('width',16);rc.setAttribute('height',16);rc.setAttribute('rx',3);
+      rc.style.fill='var(--panel2)';rc.style.stroke=(sel&&sel.kind==='house'&&sel.hi===i)?'var(--acc)':'var(--line2)';rc.setAttribute('stroke-width','1.4');
+      g.appendChild(rc);svg.appendChild(g);});
+    // selected marker
+    if(sel){var t=nodes[sel.node];var ring=document.createElementNS(NS,'circle');ring.setAttribute('cx',t.x);ring.setAttribute('cy',t.y);ring.setAttribute('r',9);
+      ring.style.fill='none';ring.style.stroke=sel.kind==='house'?'var(--acc)':'var(--acc2)';ring.setAttribute('stroke-width','2.5');svg.appendChild(ring);}
+    // player
+    var p=nodes[player.node];var pm=document.createElementNS(NS,'circle');pm.setAttribute('cx',p.x);pm.setAttribute('cy',p.y);pm.setAttribute('r',5.5);
+    pm.style.fill='var(--acc)';pm.style.stroke='var(--bg)';pm.setAttribute('stroke-width','2');svg.appendChild(pm);
+  }
+
+  // ---- POINTER input: pan (drag) · tap (release without move) · pinch/wheel zoom ----
+  var pts={}, panFrom=null, moved=0, pinchD=0;
+  mv.addEventListener('pointerdown',function(e){mv.setPointerCapture(e.pointerId);pts[e.pointerId]={x:e.clientX,y:e.clientY};
+    if(Object.keys(pts).length===1){panFrom={x:e.clientX,y:e.clientY,vx:vb[0],vy:vb[1]};moved=0;mv.classList.add('pan');}});
+  mv.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;
+    var ids=Object.keys(pts);
+    if(ids.length>=2){ // pinch
+      pts[e.pointerId]={x:e.clientX,y:e.clientY};
+      var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(pinchD)zoom(d/pinchD,(a.x+b.x)/2,(a.y+b.y)/2); pinchD=d; panFrom=null; return;
+    }
+    if(!panFrom)return; var r=mv.getBoundingClientRect();
+    var dx=(e.clientX-panFrom.x)/r.width*vb[2], dy=(e.clientY-panFrom.y)/r.height*vb[3];
+    moved+=Math.abs(e.clientX-panFrom.x)+Math.abs(e.clientY-panFrom.y);
+    vb[0]=panFrom.vx-dx; vb[1]=panFrom.vy-dy; apply();});
+  function up(e){var had=pts[e.pointerId];delete pts[e.pointerId];pinchD=0;
+    if(Object.keys(pts).length===0){mv.classList.remove('pan');
+      if(had && moved<6 && panFrom){tap(e.clientX,e.clientY);} panFrom=null;}}
+  mv.addEventListener('pointerup',up); mv.addEventListener('pointercancel',up);
+  mv.addEventListener('wheel',function(e){e.preventDefault();zoom(e.deltaY<0?1.18:1/1.18,e.clientX,e.clientY);},{passive:false});
+
+  fit();
+</script>
+</body>
+</html>

@@ -20,9 +20,6 @@ apply_actions(actions, state, world, clock) -> list : Execute tool sequence.
 
 from __future__ import annotations
 
-import json
-import re
-
 from ..inference import LLMBadOutput
 from .act import score
 from .agenda import Agenda, Milestone
@@ -299,15 +296,9 @@ def build_prompt(state, world, percept, ctx: dict, prefs=None):
 
 
 def _parse(text: str | None) -> dict | None:
-    if not text:
-        return None
-    t = re.sub(r"```$", "", re.sub(r"^```(?:json)?", "", text.strip()).strip()).strip()
-    for cand in (t, t[t.find("{"):t.rfind("}") + 1] if "{" in t else t):
-        try:
-            return json.loads(cand)
-        except (json.JSONDecodeError, ValueError):
-            continue
-    return None
+    from ..inference.schemas import parse_json_object
+
+    return parse_json_object(text)
 
 
 def _ask(manager, messages, temperature: float, who: str) -> dict:
@@ -325,24 +316,31 @@ def _ask(manager, messages, temperature: float, who: str) -> dict:
 def decide_hybrid(state, world, percept, manager, ctx: dict) -> dict:
     """HYBRID: mechanical core provides ranked DRIVES (modulated by urges/emotions via brain.py),
     LLM chooses from top IN CHARACTER, adds dialogue and DESCRIBES what it does/thinks."""
+    from ..inference.schemas import validate_npc_decision
+
     appraise_present(  # seeing them moves emotion/relationships FIRST (player never auto-seeded)
         state, world, percept, _race_rel(), skip_seed_id=ctx.get("player_id"),
     )
     ranked = modulate_ranked(score(state, world, percept), modulators(state))
     prefs = [(a.label(), (g.kind if g else "idle"), u) for a, g, u in ranked[:5]]
     data = _ask(manager, build_prompt(state, world, percept, ctx, prefs=prefs), 0.55, state.config.id)
-    if not isinstance(data.get("actions"), list) or not data["actions"]:
-        raise LLMBadOutput(f"npc_mind: нет actions в решении ({state.config.id})")
-    return {"think": str(data.get("think", ""))[:160], "does": str(data.get("does", ""))[:160],
-            "actions": data["actions"][:3], "prefs": prefs, "src": "llm"}
+    try:
+        dec = validate_npc_decision(data, require_actions=True)
+    except ValueError as err:
+        raise LLMBadOutput(f"npc_mind: нет actions в решении ({state.config.id})") from err
+    return {**dec, "prefs": prefs, "src": "llm"}
 
 
 def decide_llm(state, world, percept, manager, ctx: dict) -> dict:
     """Full question to model. Returns {'think', 'actions':[...]}."""
+    from ..inference.schemas import validate_npc_decision
+
     data = _ask(manager, build_prompt(state, world, percept, ctx), 0.7, state.config.id)
-    if not isinstance(data.get("actions"), list):
-        raise LLMBadOutput(f"npc_mind: нет actions в решении ({state.config.id})")
-    return {"think": str(data.get("think", ""))[:160], "actions": data["actions"][:3]}
+    try:
+        dec = validate_npc_decision(data, require_actions=False)
+    except ValueError as err:
+        raise LLMBadOutput(f"npc_mind: нет actions в решении ({state.config.id})") from err
+    return {"think": dec["think"], "actions": dec["actions"]}
 
 
 _PLAN_SYS = (

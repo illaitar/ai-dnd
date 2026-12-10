@@ -15,8 +15,6 @@ normalize_plan(out: dict, cap: int = 3) -> dict : Validate and clean arbiter res
 
 from __future__ import annotations
 
-import json
-
 from ..core import _model
 from ..session.persist import _store
 from ..session.state import _S, _wid
@@ -150,30 +148,22 @@ def assemble_context(sc: dict) -> str:
 def resolve(text: str, sc: dict) -> dict | None:
     """Single heavy contextual call: phrase + scene → {verb, verdict, targets, manner, detail}.
     None — only "didn't understand phrase"; LLM unavailability throws exception."""
+    from aidnd.inference.schemas import parse_json_object
+
     resp = _model().call(
         "narrator",
         [{"role": "system", "content": _sys_prompt()},
          {"role": "user", "content": assemble_context(sc) + f"\nФРАЗА ИГРОКА: «{text}»"}],
         options={"temperature": 0.2},
     )
-    t = (resp.get("content") or "").strip()
-    try:
-        out = json.loads(t[t.find("{"): t.rfind("}") + 1])
-    except (json.JSONDecodeError, ValueError):
+    out = parse_json_object(resp.get("content"))
+    if out is None:
         return None
     return normalize_plan(out)
 
 
 def normalize_plan(out: dict, cap: int = 3) -> dict:
-    """Arbiter response → honest plan: list of step-dicts, capped length, wait-ballast dropped
-    from chains (wait meaningful only solo — as non-action for narrator)."""
-    steps = out.get("plan") if isinstance(out.get("plan"), list) else None
-    if steps is None:
-        steps = [out]                                # backward compatibility: single step
-    steps = [s for s in steps if isinstance(s, dict)]
-    if str(out.get("verdict") or "") == "narrate":
-        d = next((s.get("detail") for s in steps if s.get("detail")), out.get("detail"))
-        steps = [{"verb": "wait", "detail": d or ""}]
-    if len(steps) > 1:
-        steps = [s for s in steps if (s.get("verb") or "wait") != "wait"] or steps[:1]
-    return {"verdict": out.get("verdict") or "do", "plan": steps[:cap]}
+    """Arbiter response → honest plan: validated & clamped via inference.schemas."""
+    from aidnd.inference.schemas import validate_intent_plan
+
+    return validate_intent_plan(out, cap=cap)

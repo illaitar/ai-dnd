@@ -18,8 +18,6 @@ StubPersona : Test-only enricher; returns deterministic persona without LLM call
 
 from __future__ import annotations
 
-import json
-import re
 from dataclasses import dataclass, field
 
 from ..inference import LLMBadOutput
@@ -71,19 +69,9 @@ _PERSONA_SYS = (
 
 
 def _parse_json(text: str | None) -> dict | None:
-    if not text:
-        return None
-    t = re.sub(r"```$", "", re.sub(r"^```(?:json)?", "", text.strip()).strip()).strip()
-    try:
-        return json.loads(t)
-    except (json.JSONDecodeError, ValueError):
-        i, j = t.find("{"), t.rfind("}")
-        if 0 <= i < j:
-            try:
-                return json.loads(t[i:j + 1])
-            except (json.JSONDecodeError, ValueError):
-                return None
-    return None
+    from ..inference.schemas import parse_json_object
+
+    return parse_json_object(text)
 
 
 def _enum(v, allowed, default):
@@ -133,38 +121,9 @@ def trait_hints(traits: dict, charisma: float, appearance: float) -> str:
 
 
 def normalize(d: dict, ctx: PersonaCtx) -> dict:
-    d = d or {}
-    look = d.get("look") if isinstance(d.get("look"), dict) else {}
-    gear = d.get("gear") if isinstance(d.get("gear"), dict) else {}
-    carry = d.get("carry") if isinstance(d.get("carry"), dict) else {}
-    secret = d.get("secret") if isinstance(d.get("secret"), dict) and d["secret"].get("what") else None
-    try:
-        coins = max(0, int(carry.get("coins", 0)))
-    except (TypeError, ValueError):
-        coins = 0
-    portrait = [w for w in _list(d.get("portrait")) if re.search("[A-Za-z]", w)]  # EN tags only
-    return {
-        "sex": ctx.sex if ctx.sex in SEX else _enum(d.get("sex"), SEX, "m"),  # sex is set by mechanics
-        "age": _enum(d.get("age"), AGE, "adult"),
-        "build": _enum(d.get("build"), BUILD, "average"), "race": str(d.get("race") or "человек").strip(),
-        "look": {"face": str(look.get("face", "") or "").strip(), "hair": str(look.get("hair", "") or "").strip(),
-                 "skin": str(look.get("skin", "") or "").strip(), "clothing": str(look.get("clothing", "") or "").strip(),
-                 "marks": _list(look.get("marks"))},
-        "voice": _enum(d.get("voice"), VOICE, "clipped"), "speech": _list(d.get("speech")),
-        "stance": _enum(d.get("stance"), STANCE, "neutral"),
-        "origin": str(d.get("origin") or "").strip(), "background": _list(d.get("background")),
-        "wants": _list(d.get("wants")), "fears": _list(d.get("fears")),
-        "quirk": str(d.get("quirk") or "").strip(),
-        "secret": ({"what": str(secret.get("what", "")), "where": str(secret.get("where", "")),
-                    "gate": str(secret.get("gate", ""))} if secret else None),
-        "ties": _list(d.get("ties")), "rumors": _list(d.get("rumors")),
-        "portrait": portrait,
-        "gear": {"weapon": _item(gear.get("weapon")), "offhand": _item(gear.get("offhand")),
-                 "armor": _item(gear.get("armor")), "garb": _item(gear.get("garb")),
-                 "trinkets": [it for it in (_item(x) for x in (gear.get("trinkets") or [])) if it]},
-        "carry": {"coins": coins, "goods": _list(carry.get("goods")), "personal": _list(carry.get("personal"))},
-        "valuables": _list(d.get("valuables")),
-    }
+    from ..inference.schemas import validate_persona
+
+    return validate_persona(d, ctx.sex)
 
 
 class PersonaEnricher:

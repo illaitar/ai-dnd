@@ -15,7 +15,8 @@ Module dependencies: `server` orchestrates all; domain packages (`mind`, `societ
 
 ```
 src/aidnd/
-  inference/   640   client (retries→LLMUnavailable) · backends ollama/openai-compat · structured
+  inference/   910   client (retries→LLMUnavailable) · backends ollama/openai-compat · structured ·
+                     schemas (pydantic LLM boundary: Intent/Verdict/Consequence/NpcDecision/SpellLaw/Persona/Contract)
   mind/       2450   model/goals/value/act/brain/modulators/fsm/tick/sim/memory/agenda ·
                      appraisal (impression/appraise_present, perception subsystem) ·
                      llm_agent (decide_hybrid) · trade · tools · world (test microworld)
@@ -34,7 +35,7 @@ src/aidnd/
                      routes_{auth,citydebug,minddebug,npcdebug,usage} · models · debuglog
     play/    14240   replay.py (flight recorder, docs/service.md)
       engine/
-        session/    state (_S proxy) · time (gt clock) · persist (both DBs) · config (PB · PLAYER)
+        session/    state (typed Session + _S proxy) · time (gt clock) · persist (both DBs) · config (PB · PLAYER)
         pc/         hero · mana · fatigue · glyphs · luck
         worldbuild/ assembly · population · jobs · ties · person · building · geom · mappng
         scene/      view (_scene_dict) · vision (look / fog / _watch_check)
@@ -63,10 +64,10 @@ scripts/            peoplegen · depgen · furnish · backfill_centroids · benc
 2. **`handlers/freeform.py` → `action/attempt.py` + `action/verbs/*` (DONE ✔):** `_attempt`,
    `_run_plan`, and per-verb executors (`move`, `take`, `items`, `social`, `combat`) now live
    under `engine/action/`; `handlers/freeform.py` is a thin HTTP handler + compatibility facade.
-3. **`_S` — untyped dict-blob** behind the `session/state.py` proxy, touched from many functions;
-   LLM outputs are still raw dicts. Target: a **typed `Session`** and a single `inference/schemas.py`
-   boundary (pydantic schemas of every LLM output: Intent/Verdict/Consequence/NpcDecision/SpellLaw/
-   Persona/Contract) with validation+clamp in one place.
+3. **`inference/schemas.py` + typed `Session` (DONE ✔):** Centralized pydantic LLM output schemas
+   (`Intent`/`Verdict`/`Consequence`/`NpcDecision`/`SpellLaw`/`WildMagic`/`Persona`/`Contract`)
+   with validation+clamping in `inference/schemas.py`, and typed `Session(MutableMapping)` behind
+   `_S` in `session/state.py`.
 4. **`mechanics/` de-weld.** `combat/contracts/deals/items` still reach into `_S`/`PB`/`_store`
    directly; target is to take `(session, store, PB)` as parameters so mechanics are session-agnostic.
 5. **Attention economy (Pillar 2, [sound-attention.md](sound-attention.md))** — designed, no code;

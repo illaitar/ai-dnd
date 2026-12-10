@@ -63,6 +63,7 @@ from .session.state import (
     _S,
     _SESS,
     _UID,
+    Session,
     _fresh_sess,
     _wid,
     world_async_lock,
@@ -70,6 +71,8 @@ from .session.state import (
 )
 from .session.state import _SessProxy as _SessProxy
 from .session.state import current_world_id as current_world_id
+
+_SESSION_REEXPORT = Session
 from .session.time import _PHASE_RU as _PHASE_RU
 from .session.time import _gt as _gt
 from .session.time import _gt_add as _gt_add

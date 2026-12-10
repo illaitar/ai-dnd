@@ -15,7 +15,6 @@ _board_publish() -> list : Publish new contract to board.
 
 from __future__ import annotations
 
-import json
 import random
 import re
 
@@ -226,24 +225,22 @@ def _make_contract(npc: str, status: str) -> dict | None:
         [{"role": "system", "content": _CONTRACT_SYS}, {"role": "user", "content": user}],
         options={"temperature": 0.7},
     )
-    t = (resp.get("content") if resp else "").strip()
-    try:
-        d = json.loads(t[t.find("{") : t.rfind("}") + 1])
-    except (json.JSONDecodeError, ValueError):
+    from aidnd.inference.schemas import parse_json_object, validate_contract_offer
+
+    d = parse_json_object(resp.get("content") if resp else None)
+    if d is None:
         return None
-    specs = d.get("steps") if isinstance(d.get("steps"), list) and d["steps"] else [d]
+    offer = validate_contract_offer(d, default_reward=5)
+    specs = offer["steps"]
     steps = []
     for spec in specs[:3]:  # chain up to 3 steps; any invalid → reject
-        st = _build_step(spec if isinstance(spec, dict) else {}, npc, p, cands, own, others)
+        st = _build_step(spec, npc, p, cands, own, others)
         if not st:
             return None
         steps.append(st)
     if not steps:
         return None
-    try:
-        raw_reward = int(d.get("reward") or 5)
-    except (TypeError, ValueError):
-        raw_reward = 5
+    raw_reward = offer["reward"]
     first = steps[0]  # top-level = FIRST step (compatibility)
     data = {
         "giver": npc,

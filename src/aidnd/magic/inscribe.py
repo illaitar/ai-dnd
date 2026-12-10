@@ -17,10 +17,12 @@ LLMInscriber : LLM-powered inscriber; spell_scribe role writes laws, wild_magic 
 
 from __future__ import annotations
 
-import json
-import re
-
-from ..inference import LLMBadOutput
+from ..inference import (
+    LLMBadOutput,
+    parse_json_object,
+    validate_spell_law,
+    validate_wild_magic,
+)
 from .grammar import RULES_RU, anchor, base_law, describe, load, power_budget
 
 # wild magic outcomes — mechanically safe menu (magical chaos bounded by this list) --------
@@ -32,19 +34,7 @@ LAW_KINDS = ("damage", "heal", "status", "ward", "light", "reveal", "unlock", "i
 
 
 def _parse_json(text: str | None) -> dict | None:
-    if not text:
-        return None
-    t = re.sub(r"```$", "", re.sub(r"^```(?:json)?", "", text.strip()).strip()).strip()
-    try:
-        return json.loads(t)
-    except (json.JSONDecodeError, ValueError):
-        i, j = t.find("{"), t.rfind("}")
-        if 0 <= i < j:
-            try:
-                return json.loads(t[i:j + 1])
-            except (json.JSONDecodeError, ValueError):
-                return None
-    return None
+    return parse_json_object(text)
 
 
 _SCRIBE_SYS = (
@@ -75,54 +65,9 @@ _WILD_SYS = (
 
 
 def clamp_law(d: dict, comp) -> dict:
-    """LLM law → constrained to drawing budget (LLM free in essence, not in power)."""
+    """LLM law → constrained to drawing budget (validated via inference.schemas)."""
     budget = max(1, round(power_budget(comp)))
-    law = dict(base_law(comp))                          # skeleton: missing fields — from deterministic grammar
-    law["name"] = str(d.get("name") or law["name"])[:40]
-    for k in ("flavor", "sensory", "law", "kind", "target"):
-        if d.get(k):
-            law[k] = str(d[k])[:160]
-    law["taboo"] = bool(d.get("taboo", law.get("taboo")))
-    try:
-        law["power"] = max(1, min(budget, int(d.get("power", law["power"]))))
-    except (TypeError, ValueError):
-        law["power"] = min(budget, law["power"])
-    try:
-        law["range"] = max(1, min(12, int(d.get("range", law["range"]))))
-        law["duration"] = max(1, min(20, int(d.get("duration", law["duration"]))))
-    except (TypeError, ValueError):
-        pass
-    m = d.get("mech") if isinstance(d.get("mech"), dict) else {}
-    mech: dict = {}
-    dice = str(m.get("dice") or "")
-    if re.fullmatch(r"\d{1,2}d\d{1,2}", dice):
-        n, faces = dice.split("d")
-        mech["damage"] = {"dice": f"{max(1, min(law['power'], int(n)))}d{max(2, min(8, int(faces)))}",
-                          "type": m.get("dmg_type") if m.get("dmg_type") in
-                          ("fire", "cold", "poison", "radiant", "necrotic", "bludgeoning") else "fire"}
-    if m.get("heal"):
-        try:
-            mech["heal"] = max(1, min(2 * law["power"], int(m["heal"])))
-        except (TypeError, ValueError):
-            pass
-    st = m.get("status") if isinstance(m.get("status"), dict) else None
-    if st and st.get("kind") in ("bound", "asleep", "afraid"):
-        try:
-            mech["status"] = {"kind": st["kind"], "turns": max(1, min(law["duration"], int(st.get("turns", 1))))}
-        except (TypeError, ValueError):
-            mech["status"] = {"kind": st["kind"], "turns": 1}
-    ao = m.get("aoe") if isinstance(m.get("aoe"), dict) else None
-    if ao and ao.get("shape") in ("burst", "cloud", "cone", "wall"):
-        try:
-            mech["aoe"] = {"shape": ao["shape"], "radius": max(1, min(1 + law["power"] // 3, int(ao.get("radius", 1))))}
-        except (TypeError, ValueError):
-            mech["aoe"] = {"shape": ao["shape"], "radius": 1}
-    for flag in ("light", "reveal", "unlock"):
-        if m.get(flag):
-            mech[flag] = True
-    if mech or "mech" in d:                                 # LLM provided mechanics (even if empty) — trust it
-        law["mech"] = mech
-    return law
+    return validate_spell_law(d, base_law(comp), budget)
 
 
 class Inscriber:
@@ -174,15 +119,4 @@ class LLMInscriber(Inscriber):
         d = _parse_json(resp.get("content"))
         if not d:
             raise LLMBadOutput("wild_magic: дикий исход не разобран")
-        eff = d.get("effect")
-        if eff not in WILD_EFFECTS:
-            eff = "backfire"
-        elem = str(d.get("element") or "")
-        if elem not in load()["elements"]:
-            elem = ""
-        try:
-            mag = max(1, min(3, int(d.get("magnitude", 1))))
-        except (TypeError, ValueError):
-            mag = 1
-        return {"effect": eff, "magnitude": mag, "element": elem,
-                "text": str(d.get("text", ""))[:200] or f"Круг идёт вразнос — {reason}."}
+        return validate_wild_magic(d, load()["elements"], reason)

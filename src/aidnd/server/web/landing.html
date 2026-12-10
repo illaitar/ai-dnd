@@ -7,7 +7,7 @@
 <style>
   :root{
     --bg:#0e1413;--panel:#161d1c;--panel2:#1b2422;--raise:#212b29;
-    --line:#2a3634;--line2:#384643;--ink:#dccfb4;--dim:#8a968b;--faint:#5a6660;
+    --line:#2a3634;--line2:#384643;--ink:#dccfb4;--dim:#98a69a;--faint:#7e8e86;
     --gold:#c9a24e;--gold-dim:#8f7539;--green:#6f9e72;--red:#bd5749;
     --serif:"Iowan Old Style",Georgia,"Times New Roman",serif;
     --sans:-apple-system,Segoe UI,Roboto,sans-serif
@@ -36,6 +36,7 @@
   .opt input{background:var(--bg);border:1px solid var(--line2);border-radius:8px;color:var(--ink);
     font:13px var(--sans);padding:7px 10px;width:160px;outline:none;transition:border-color .15s}
   .opt input:focus{border-color:var(--gold-dim)}
+  .opt input::placeholder{color:var(--faint)}
   .codewrap{display:flex;gap:6px;align-items:center}
   .codewrap input{width:112px}
   .rbtn{background:var(--raise);border:1px solid var(--line2);color:var(--gold);

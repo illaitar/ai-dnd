@@ -47,6 +47,12 @@ def test_play_html_frontend_hygiene():
     assert "pointerdown" in html_src
     # U9: safe dataset quoting for watch fight action
     assert "freeAct('нападаю на '+this.dataset.nm)" in html_src
+    # Live browser audit regressions: focus modes scope only .stage columns (never hide .top .right),
+    # NPC card passes id so "Поговорить" CTA appears, and indoor mode hides outdoor legend/zoom.
+    assert "body.view-map .stage > .right" in html_src
+    assert "body.view-map .right," not in html_src
+    assert "renderNpcCard(d,id)" in html_src
+    assert "#mapwrap.is-inside .legend{display:none}" in html_src
 
 
 def test_landing_and_login_share_revachol_palette():

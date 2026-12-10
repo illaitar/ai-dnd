@@ -8,7 +8,7 @@
   <style>
     :root{
       --bg:#0e1413;--panel:#161d1c;--panel2:#1b2422;--raise:#212b29;
-      --line:#2a3634;--line2:#384643;--ink:#dccfb4;--dim:#8a968b;--faint:#5a6660;
+      --line:#2a3634;--line2:#384643;--ink:#dccfb4;--dim:#98a69a;--faint:#7e8e86;
       --gold:#c9a24e;--gold-dim:#8f7539;--red:#bd5749;
       --serif:"Iowan Old Style",Georgia,"Times New Roman",serif;
       --sans:-apple-system,Segoe UI,Roboto,sans-serif
@@ -25,18 +25,21 @@
       box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(230,220,190,.04)}
     h1{font:600 26px var(--serif);color:var(--gold);margin:0 0 6px;letter-spacing:.02em}
     .sub{color:var(--dim);font:italic 14px/1.5 var(--serif);margin:0 0 22px}
-    .field{display:block;width:100%;margin-bottom:12px;padding:11px 14px;border-radius:10px;
+    .flbl{display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);margin:0 0 5px}
+    .field{display:block;width:100%;margin-bottom:13px;padding:11px 14px;border-radius:10px;
       background:var(--bg);border:1px solid var(--line2);color:var(--ink);
       font:14px var(--sans);outline:none;transition:border-color .15s}
+    .field::placeholder{color:var(--faint)}
     .field:focus{border-color:var(--gold-dim)}
-    .actions{display:flex;gap:10px;margin-top:8px}
+    .actions{display:flex;gap:10px;margin-top:6px}
     .btn{flex:1;padding:11px 14px;border-radius:10px;font:600 14px var(--sans);cursor:pointer;transition:.15s}
     .btn.primary{background:var(--gold);border:0;color:#1a1408}
     .btn.primary:hover{filter:brightness(1.08)}
     .btn.secondary{background:transparent;border:1px solid var(--line2);color:var(--ink)}
     .btn.secondary:hover{border-color:var(--gold-dim);color:var(--gold)}
     .btn:disabled{opacity:.5;cursor:not-allowed}
-    #msg{min-height:20px;margin-top:14px;font-size:13px;color:var(--red)}
+    #msg{margin-top:12px;font-size:13px;color:var(--red)}
+    #msg:empty{display:none}
     #msg.wait{color:var(--dim)}
     .foot{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px}
     .foot a{color:var(--dim);text-decoration:none}
@@ -48,8 +51,10 @@
   <div class="card">
     <h1>&#10022; AI-DnD</h1>
     <p class="sub">Войдите или создайте аккаунт, чтобы сохранить свой город и прогресс.</p>
-    <input id="email" type="email" placeholder="email" autocomplete="username" class="field">
-    <input id="pass" type="password" placeholder="пароль (минимум 6 символов)" autocomplete="current-password" class="field">
+    <label class="flbl" for="email">Почта</label>
+    <input id="email" type="email" placeholder="name@example.com" autocomplete="username" class="field">
+    <label class="flbl" for="pass">Пароль</label>
+    <input id="pass" type="password" placeholder="минимум 6 символов" autocomplete="current-password" class="field">
     <div class="actions">
       <button class="btn primary" id="login">Войти</button>
       <button class="btn secondary" id="register">Регистрация</button>

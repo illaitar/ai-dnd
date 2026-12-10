@@ -356,15 +356,21 @@ def _npc_markers(out, fl, game, ox, oy, hall_oy):
     marker_idx = 0  # unique clip-path id per marker, across all zones
     for zid, ps in by_zone.items():
         r = zid2rect.get(zid)
+        cols = min(4, max(1, len(ps)))
+        rows_n = (len(ps) + cols - 1) // cols
         for i, p in enumerate(ps):
+            col_i, row_i = i % cols, i // cols
+            row_len = min(cols, len(ps) - row_i * cols)
+            dx = (col_i - (row_len - 1) / 2) * 17
+            dy = (row_i - (rows_n - 1) / 2) * 17
             if r:
                 base_y = oy if r["id"] in back_ids else hall_oy
-                cx = ox + (r["x"] + r["w"] / 2) * CELL + (i - (len(ps) - 1) / 2) * 13
-                cy = base_y + (r["y"] + r["h"] - 0.45) * CELL
+                cx = ox + (r["x"] + r["w"] / 2) * CELL + dx
+                cy = base_y + (r["y"] + r["h"] - 0.55) * CELL - dy
             else:                                            # no zone — at entrance
                 d = fl.get("door") or {"x": 2}
-                cx = ox + d["x"] * CELL + CELL / 2 + (i - (len(ps) - 1) / 2) * 13
-                cy = hall_oy + (fl["h"] - 2.2) * CELL
+                cx = ox + d["x"] * CELL + CELL / 2 + dx
+                cy = hall_oy + (fl["h"] - 2.2) * CELL - dy
             col = p.get("color") or "#7a5a3a"
             sw = 2.4 if p.get("is_player") else 1.1
             portrait = p.get("portrait")

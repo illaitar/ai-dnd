@@ -366,6 +366,11 @@ async def recruit_companion(request: Request):
     )
     _npc_save(pid)
     _pc_remember(f"{p.name} присоединился к моему отряду", 0.65, about=[pid])
+    from aidnd.progression.state import pop_toasts, unlock_achievement
+
+    ach_narr = unlock_achievement("ach_first_ally")
+    if len(rows) >= 2:
+        ach_narr.extend(unlock_achievement("ach_full_band"))
     tail = (
         f" (уплачено {fee} зм, доля {terms['cut_pct']}%)."
         if fee
@@ -377,7 +382,8 @@ async def recruit_companion(request: Request):
         "party": party_view(),
         "coins": _pc_coins(),
         "gt": _gt(),
-        "narr": [f"{p.name} примыкает к тебе{tail}"],
+        "toasts": pop_toasts(),
+        "narr": [f"{p.name} примыкает к тебе{tail}", *ach_narr],
     }
 
 

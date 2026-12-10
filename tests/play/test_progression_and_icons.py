@@ -1,0 +1,200 @@
+"""Tests for 1,800+ RPG icon atlas, 6 class skill trees, infinite skill mastery,
+situational skill forge, combat execution, and creative achievements."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+
+import pytest
+
+from aidnd.combat.engine import Encounter
+from aidnd.combat.model import bestiary, from_monster
+from aidnd.progression.achievements import ALL_ACHIEVEMENTS
+from aidnd.progression.combat_exec import apply_combat_start_rules, execute_combat_skill
+from aidnd.progression.icons import atlas_count, get_icon, render_svg, search_icons
+from aidnd.progression.scaling import level_from_xp, rank_mult, rank_pct, skill_xp_needed
+from aidnd.progression.skill_forge import ForgedSkillSpec, forge_creative_skill_from_spec
+from aidnd.progression.state import (
+    add_situational_skill,
+    grant_skill_insight,
+    grant_xp,
+    learn_skill,
+    load_prog,
+    prog_view,
+    record_skill_use,
+    spend_stat,
+    unlock_achievement,
+)
+from aidnd.progression.trees import ALL_SKILLS, CLASSES
+from aidnd.server.play.engine import core
+from aidnd.server.play.engine.pc.hero import _pc_cap_eff, _pc_max_hp
+from aidnd.server.play.engine.session import persist
+from aidnd.server.play.mechanics import combat as cb_mod
+
+
+class _FakeReq:
+    def __init__(self, body: dict):
+        self._body = body
+
+    async def json(self):
+        return self._body
+
+
+@pytest.fixture
+def isolated_world(monkeypatch):
+    from aidnd.server.play.engine.world import _play
+    from aidnd.worldgen import WorldStore
+
+    monkeypatch.setattr(persist, "_STORE", WorldStore(os.path.join(tempfile.mkdtemp(), "live.db")))
+    core._S["city"] = None
+    core._S["dungeon"] = None
+    core._S["combat"] = None
+    _play()
+    core._S["gt"] = 8 * 60
+    return None
+
+
+def test_icon_atlas_has_1200_plus_valid_svg_icons():
+    cnt = atlas_count()
+    assert cnt >= 1200
+    res = search_icons(q="sword", limit=20)
+    assert res["total"] >= 10
+    first_id = res["items"][0]["id"]
+    svg = render_svg(first_id)
+    assert svg is not None and svg.startswith("<svg") and "<path" in svg
+
+
+def test_six_class_trees_have_108_unique_skills_with_unique_valid_icons():
+    assert len(CLASSES) == 6
+    assert len(ALL_SKILLS) == 108
+    icons = [s.icon for s in ALL_SKILLS]
+    assert len(set(icons)) == len(icons), "every class skill must have its own unique icon"
+    for s in ALL_SKILLS:
+        assert get_icon(s.icon) is not None, f"missing icon {s.icon} for {s.id}"
+        assert s.kind in ("active", "trigger", "rule")
+        assert s.effect.get("op"), f"skill {s.id} has no real mechanical op"
+    for a in ALL_ACHIEVEMENTS:
+        assert get_icon(a.icon) is not None, f"missing icon {a.icon} for {a.id}"
+
+
+def test_infinite_skill_rank_scaling_and_insights(isolated_world):
+    # Level 1 hero starts with 2 D&D-paced skill picks
+    p0 = load_prog()
+    assert p0["skill_points"] == 2
+    res = learn_skill("war_wall_slam")
+    assert "error" not in res
+    assert res["rank"] == 1
+    assert rank_pct(1) == 0
+
+    # Tier 2 requires its prerequisite
+    bad = learn_skill("war_execution")
+    assert "error" in bad
+    ok2 = learn_skill("war_cleave")
+    assert "error" not in ok2
+
+    # Usage XP + Insights grow rank infinitely without cap
+    for _ in range(15):
+        record_skill_use("war_cleave", xp_gain=30)
+    grant_skill_insight("war_cleave", "Раскрыл инерцию кругового замаха.", full_rank=True)
+    p1 = load_prog()
+    r = p1["skills"]["war_cleave"]["rank"]
+    assert r >= 4
+    assert rank_pct(r) > 0
+    assert rank_mult(25) > rank_mult(12) > rank_mult(5) > rank_mult(1)
+    assert skill_xp_needed(50) > skill_xp_needed(10)
+    assert len(p1["skills"]["war_cleave"]["insights"]) == 1
+    assert "ach_insight_first" in p1["achievements"]
+    assert "ach_skill_rank_3" in p1["achievements"]
+
+
+def test_character_level_up_stats_and_max_hp(isolated_world):
+    hp0 = _pc_max_hp()
+    str0 = _pc_cap_eff().abilities["str"]
+    grant_xp(450, "испытание")  # reaches level 3 -> +2 skill points, +1 stat point (at lvl 2)
+    p = load_prog()
+    lvl, _, _ = level_from_xp(p["xp"])
+    assert lvl >= 3
+    assert p["stat_points"] >= 1
+    assert _pc_max_hp() > hp0
+    res = spend_stat("str")
+    assert "error" not in res
+    assert _pc_cap_eff().abilities["str"] == str0 + 1
+
+
+def test_active_class_skill_executes_in_combat_and_gains_mastery(isolated_world):
+    assert "error" not in learn_skill("war_wall_slam")
+    assert "error" not in learn_skill("war_cleave")
+    pc_u = cb_mod._pc_combatant()
+    f1 = from_monster(next(r for r in bestiary() if r["id"] == "srd:goblin"), "f0")
+    f2 = from_monster(next(r for r in bestiary() if r["id"] == "srd:goblin"), "f1")
+    enc = Encounter([pc_u], [f1, f2], seed="skill-cleave", obstacles=set())
+    apply_combat_start_rules(enc)
+    enc.order = ["pc", "f0", "f1"]
+    enc.ti = 0
+    pc_u.x, pc_u.y = 4, 4
+    f1.x, f1.y = 5, 4
+    f2.x, f2.y = 4, 5
+    core._S["combat"] = {"enc": enc, "head": {"name": "Бой"}}
+
+    st = cb_mod.combat_state()
+    assert any(s["id"] == "war_cleave" for s in st["skills"])
+
+    err, _notes = execute_combat_skill(enc, "war_cleave")
+    assert err is None
+    assert f1.hp < f1.max_hp and f2.hp < f2.max_hp
+    assert load_prog()["skills"]["war_cleave"]["uses"] == 1
+    core._S["combat"] = None
+
+
+def test_creative_skill_forge_and_achievement_rewards(isolated_world):
+    spec = ForgedSkillSpec(
+        name="Огненный опрокид",
+        desc="Швыряет жаровню и поджигает пол — ошеломляет врагов рядом.",
+        origin="Опрокинул жаровню с углями на разбойников в таверне.",
+        primitive="smoke_bomb",
+        icon_tags=["fire", "flame", "coal"],
+        category="combat",
+        ach_title="Пироман-импровизатор",
+        ach_desc="Превратил мебель таверны в оружие.",
+    )
+    c_skill, c_ach = forge_creative_skill_from_spec(spec, "tavern-brazier")
+    assert get_icon(c_skill["icon"]) is not None
+    assert get_icon(c_ach["icon"]) is not None
+    add_situational_skill(c_skill)
+    unlock_achievement(c_ach["id"], custom=c_ach)
+
+    # Also test achievement that awards a real item + situational skill
+    unlock_achievement("ach_on_a_thread")
+    unlock_achievement("ach_solo_pack")
+
+    v = prog_view()
+    assert any(s["id"] == c_skill["id"] for s in v["custom_skills"])
+    assert any(s["id"] == "sit_last_stand" for s in v["custom_skills"])
+    assert any(a["id"] == c_ach["id"] and a["creative"] for a in v["achievements"])
+    bag_names = [
+        (core._store().get_item(r["item_id"]) or {}).get("name", "")
+        for r in core._store().inventory(core._wid(), "pc")
+    ]
+    assert "Кольцо упорства" in bag_names
+
+
+def test_progression_http_handlers(isolated_world):
+    import asyncio
+
+    from aidnd.server.play.handlers import progression as prog_h
+
+    res = prog_h.get_progression()
+    assert res["level"] == 1
+    assert res["atlas_count"] >= 1800
+    assert len(res["classes"]) == 6
+
+    icons_res = prog_h.api_search_icons(q="dragon", limit=10)
+    assert icons_res["total"] >= 1
+    svg_resp = prog_h.api_icon_svg(icons_res["items"][0]["id"])
+    assert svg_resp.status_code == 200
+    assert b"<svg" in svg_resp.body
+
+    learn_res = asyncio.run(prog_h.api_learn_skill(_FakeReq({"skill": "dip_silver_truce"})))
+    assert learn_res.get("learned") == "dip_silver_truce"
+    assert learn_res["prog"]["skill_points"] == 1

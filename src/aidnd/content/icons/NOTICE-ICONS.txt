@@ -1,0 +1,34 @@
+RPG Icon Atlas — Attribution Notice
+===================================
+Contains 1844 curated SVG icons from game-icons.net (https://game-icons.net),
+licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0).
+https://creativecommons.org/licenses/by/3.0/
+
+Authors included:
+- andymeneely
+- aussiesim
+- carl-olsen
+- caro-asercion
+- cathelineau
+- catsu
+- darkzaitzev
+- delapouite
+- faithtoken
+- felbrigg
+- heavenly-dog
+- irongamer
+- kier-heyl
+- lorc
+- lord-berandas
+- lucasms
+- pepijn-poolman
+- pierre-leducq
+- quoting
+- sbed
+- seregacthtuf
+- skoll
+- sparker
+- starseeker
+- willdabeast
+- zajkonur
+- zeromancer

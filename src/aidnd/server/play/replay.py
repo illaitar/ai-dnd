@@ -155,7 +155,7 @@ def _echo(verb: str, req: dict, resp: dict) -> str | None:
         m = {
             "move": "шаг", "attack": "удар", "heavy": "мощный удар",
             "shove": "толчок", "feint": "финт", "aim": "прицел",
-            "use_item": "зелье", "parley": "переговоры",
+            "skill": "умение", "use_item": "зелье", "parley": "переговоры",
             "dodge": "защита", "flee": "бегство", "end": "конец хода",
         }
         return f"> [бой: {m.get(t, t)}]"

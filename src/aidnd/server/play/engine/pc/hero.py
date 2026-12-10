@@ -44,14 +44,21 @@ def _pc() -> NpcState:
     return _S["pc"]
 
 
+def _pc_max_hp() -> int:
+    from aidnd.progression.state import effective_max_hp
+
+    return effective_max_hp(PB["pc_max_hp"])
+
+
 def _pc_hp(delta: int = 0, set_to: int | None = None) -> int:
+    cap = _pc_max_hp()
     v = _S.get("pc_hp")
     if v is None:
         row = _store().get_pc(_wid()) or {}
-        v = _S["pc_hp"] = row.get("hp", PB["pc_max_hp"])
+        v = _S["pc_hp"] = row.get("hp", cap)
     if set_to is not None:
         v = set_to
-    v = max(0, min(PB["pc_max_hp"], v + delta))
+    v = max(0, min(cap, v + delta))
     _S["pc_hp"] = v
     return v
 
@@ -73,16 +80,18 @@ _PC_CAP = Capability(abilities={"str": 10, "dex": 11, "con": 10, "int": 11, "wis
 
 
 def _pc_cap_eff():
-    """Player abilities WITH FATIGUE applied (for new rolls/casts) — all stats penalized."""
+    """Player abilities WITH PROGRESSION & FATIGUE applied (for new rolls/casts)."""
+    from aidnd.items import Capability
+    from aidnd.progression.state import effective_abilities
+
     from .fatigue import _fatigue  # lazy: fatigue -> mana -> hero would cycle at import time
 
+    eff_ab = effective_abilities(_PC_CAP.abilities)
     fat = _fatigue()
-    if not fat:
-        return _PC_CAP
-    from aidnd.items import Capability
-
+    if fat:
+        eff_ab = {k: max(1, v - fat) for k, v in eff_ab.items()}
     return Capability(
-        abilities={k: max(1, v - fat) for k, v in _PC_CAP.abilities.items()},
+        abilities=eff_ab,
         competencies=_PC_CAP.competencies,
         tools=_PC_CAP.tools,
     )

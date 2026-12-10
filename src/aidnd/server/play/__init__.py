@@ -19,6 +19,7 @@ from .handlers import (
     magic,
     misc,  # noqa: F401
     observe,
+    progression,
     trade,
     travel,
 )

@@ -914,6 +914,18 @@ def _warn_contract_target(
         data={"target": pid, "giver": giver_id},
     )
     _pc_remember(f"предупредил {tgt.name} о заказе от {giver_name}", 0.8, about=[pid])
+    from aidnd.progression.state import (
+        grant_xp,
+        has_skill,
+        load_prog,
+        record_skill_use,
+        unlock_achievement,
+    )
+
+    prog_narr = unlock_achievement("ach_double_agent", ctx=mctx)
+    if has_skill(load_prog(ctx=mctx), "dip_double_game"):
+        prog_narr.extend(grant_xp(40, "двойная игра", ctx=mctx))
+        prog_narr.extend(record_skill_use("dip_double_game", 18, ctx=mctx))
     tip_s = f" В благодарность {tgt.name} суёт тебе {tip} зм." if tip > 0 else ""
     return {
         "warned": True,
@@ -921,7 +933,8 @@ def _warn_contract_target(
         "coins": _pc_coins(ctx=mctx),
         "narr": [
             f"Ты открываешь {tgt.name} замысел {giver_name}. "
-            f"Дело сорвано — но у тебя появился благодарный союзник.{tip_s}"
+            f"Дело сорвано — но у тебя появился благодарный союзник.{tip_s}",
+            *prog_narr,
         ],
     }
 

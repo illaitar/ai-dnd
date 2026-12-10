@@ -447,6 +447,75 @@
   .confirmbox .ccancel:hover{border-color:var(--gold-dim);color:var(--gold)}
   .confirmbox .cdanger{background:rgba(189,87,73,.16);border:1px solid var(--red);color:#f0a69c}
   .confirmbox .cdanger:hover{background:rgba(189,87,73,.28)}
+  /* ── Герой, 6 древ классов, ситуативные умения, достижения, атлас 1800+ иконок ── */
+  .hbadge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;
+    margin-left:4px;border-radius:99px;background:var(--gold);color:#14120c;font:700 10.5px var(--sans)}
+  .hbadge.hidden{display:none}
+  .herowin{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(1060px,96vw);
+    height:min(88vh,820px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 72px rgba(0,0,0,.72)}
+  .herotop{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .herotop h3{margin:0;font:600 17px var(--serif);color:var(--gold);display:flex;align-items:center;gap:8px}
+  .heroxp{flex:1;min-width:180px;max-width:300px}
+  .heroxp .bar{height:8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);overflow:hidden;margin-top:3px}
+  .heroxp .bar i{display:block;height:100%;background:linear-gradient(90deg,#8a6f34,#d9a441,#ffe6a8)}
+  .heropoints{display:flex;gap:8px;font-size:12px;color:var(--dim)}
+  .heropoints b{color:var(--gold)}
+  .herotabs{display:flex;gap:6px;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--panel2);flex-wrap:wrap}
+  .herotabs button{padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:transparent;
+    color:var(--dim);font:500 12.5px var(--sans);cursor:pointer}
+  .herotabs button.on,.herotabs button:hover{border-color:var(--gold-dim);color:var(--gold);background:rgba(217,164,65,.1)}
+  .herobody{flex:1;overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
+  .statstrip{display:flex;gap:8px;flex-wrap:wrap}
+  .statpill{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:9px;border:1px solid var(--line);
+    background:var(--panel2);font-size:12px;color:var(--dim)}
+  .statpill b{color:var(--ink);font-size:13px}
+  .statpill button{padding:1px 7px;border-radius:6px;border:1px solid var(--gold-dim);background:rgba(217,164,65,.14);
+    color:var(--gold);font:700 12px var(--sans);cursor:pointer}
+  .clspills{display:flex;gap:6px;flex-wrap:wrap}
+  .clspill{display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;border:1px solid var(--line2);
+    background:var(--panel2);color:var(--dim);font:500 12.5px var(--sans);cursor:pointer}
+  .clspill img{width:18px;height:18px;opacity:.85}
+  .clspill.on{border-color:var(--gold);color:var(--ink);background:rgba(217,164,65,.12)}
+  .treelayout{display:grid;grid-template-columns:1fr 310px;gap:14px;min-height:420px}
+  .treegrid{position:relative;border:1px solid var(--line);border-radius:12px;background:rgba(12,14,19,.55);padding:14px;overflow:auto}
+  .treecols{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr));gap:10px;position:relative;z-index:2}
+  .treecol-h{text-align:center;font:600 12.5px var(--serif);color:var(--gold);padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .tnode{display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 6px;border-radius:11px;
+    border:1px solid var(--line2);background:var(--panel2);cursor:pointer;position:relative;transition:.14s;text-align:center}
+  .tnode:hover{border-color:var(--gold-dim);transform:translateY(-1px)}
+  .tnode.sel{outline:2px solid var(--gold);outline-offset:1px}
+  .tnode.learned{border-color:var(--gold);background:rgba(217,164,65,.14)}
+  .tnode.avail{border-color:#5db07a;box-shadow:0 0 0 1px rgba(93,176,122,.28)}
+  .tnode.locked{opacity:.52}
+  .tnode img{width:34px;height:34px}
+  .tnode .tnm{font:500 11.5px var(--sans);color:var(--ink);line-height:1.2}
+  .tnode .trk{position:absolute;top:4px;right:5px;font:700 10px var(--sans);padding:1px 5px;border-radius:6px;
+    background:var(--gold);color:#15120a}
+  .tnode .tkd{font-size:10px;color:var(--faint)}
+  .treedetail{border:1px solid var(--line2);border-radius:12px;background:var(--panel2);padding:14px;display:flex;flex-direction:column;gap:9px}
+  .tdhead{display:flex;align-items:center;gap:10px}
+  .tdicon{width:48px;height:48px;border-radius:11px;border:1px solid var(--gold-dim);background:rgba(217,164,65,.1);
+    display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .tdicon img{width:34px;height:34px}
+  .tdbar{height:7px;border-radius:99px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
+  .tdbar i{display:block;height:100%;background:#5db07a}
+  .achgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+  .achcard{display:flex;gap:10px;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:var(--panel2)}
+  .achcard.on{border-color:var(--gold-dim);background:rgba(217,164,65,.08)}
+  .achcard.off{opacity:.52}
+  .achcard img{width:34px;height:34px;flex-shrink:0}
+  .icongrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+  .iconcell{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:9px;
+    border:1px solid var(--line);background:var(--panel2);text-align:center}
+  .iconcell svg{width:32px;height:32px;fill:var(--ink)}
+  .iconcell span{font-size:9.5px;color:var(--faint);word-break:break-word;line-height:1.15}
+  #toastbox{position:fixed;right:18px;bottom:18px;z-index:90;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none}
+  .toast{display:flex;align-items:center;gap:10px;padding:10px 13px;border-radius:11px;border:1px solid var(--gold-dim);
+    background:rgba(20,22,30,.96);box-shadow:0 12px 32px rgba(0,0,0,.55);color:var(--ink);font-size:12.5px}
+  .toast img{width:28px;height:28px;flex-shrink:0}
+  .cbskillbtn{display:inline-flex;align-items:center;gap:5px}
+  .cbskillbtn img{width:15px;height:15px}
+  @media (max-width:860px){.treelayout{grid-template-columns:1fr}}
   @media (max-width:960px){
     body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
     .top{padding:5px 10px;gap:4px 8px;min-height:auto}
@@ -484,6 +553,7 @@
     <span class="vitals">
       <span id="clock">…</span>
       <span id="weather"></span>
+      <span id="lvlpill" title="уровень и древо классов" style="cursor:pointer;color:var(--gold)" onclick="openHero()">Ур. 1</span>
       <span id="hp" title="здоровье">&#9829; —</span>
       <span id="mana" title="мана (клик — круг чар)" style="cursor:pointer;color:var(--gold)" onclick="openMagic()">&#10022; —</span>
       <span id="coins" title="монеты">—</span>
@@ -492,6 +562,7 @@
       <button type="button" class="navbtn" data-v="map" onclick="setView('map')" title="развернуть карту">карта</button>
       <button type="button" class="navbtn" data-v="inv" onclick="setView('inv')" title="сумка и вещи">сумка</button>
       <button type="button" class="navbtn" data-v="magic" onclick="openMagic()" title="круг чар и гримуар">&#10022; чары</button>
+      <button type="button" class="navbtn" id="heroNavBtn" onclick="openHero()" title="герой, древа классов, достижения">&#9876; герой<span id="heroBadge" class="hbadge hidden"></span></button>
       <button type="button" class="navbtn" data-v="journal" onclick="setView('journal')" title="хроника дел">хроника</button>
     </span>
     <span class="navgrp">
@@ -678,6 +749,7 @@
       <button data-m="feint" onclick="setCbMode('feint')" title="Обманный выпад: преимущество и +1d6 на следующий удар">финт</button>
       <button id="cbaim" class="hidden" onclick="cbAct({type:'aim'})" title="Потратить шаг: +3 к попаданию, +2 к урону">прицел</button>
     </div>
+    <div class="cbbtns hidden" id="cbskills"></div>
     <div class="cbbtns hidden" id="cbcons"></div>
     <div class="cbbtns hidden" id="cbparley">
       <button onclick="cbAct({type:'parley'})" title="Попытаться договориться (Харизма)">договориться</button>
@@ -693,6 +765,33 @@
   </div>
 </div>
 
+<div id="herowrap" class="overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
+  <div class="herowin">
+    <div class="herotop">
+      <h3>&#9876; Герой · Ур. <span id="hLvl">1</span></h3>
+      <div class="heroxp">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--dim)">
+          <span id="hXpTxt">XP 0 / 100</span><span id="hHpTxt">Макс. HP 18</span>
+        </div>
+        <div class="bar"><i id="hXpBar" style="width:0%"></i></div>
+      </div>
+      <div class="heropoints">
+        <span>Очки умений: <b id="hSp">2</b></span>
+        <span>·</span>
+        <span>Характеристики: <b id="hStp">0</b></span>
+      </div>
+      <button type="button" class="navbtn" style="margin-left:auto" onclick="$('herowrap').classList.add('hidden')">✕</button>
+    </div>
+    <div class="herotabs" id="herotabs">
+      <button type="button" class="on" data-ht="trees" onclick="setHeroTab('trees')">Древа классов (6)</button>
+      <button type="button" data-ht="custom" onclick="setHeroTab('custom')">Закалка <span id="hCustN"></span></button>
+      <button type="button" data-ht="ach" onclick="setHeroTab('ach')">Достижения <span id="hAchN"></span></button>
+      <button type="button" data-ht="atlas" onclick="setHeroTab('atlas')">Атлас иконок <span id="hIconN"></span></button>
+    </div>
+    <div class="herobody" id="herobody"></div>
+  </div>
+</div>
+<div id="toastbox"></div>
 <script>
 const $=id=>document.getElementById(id);
 let mode='explore', cur=null, SCENE={here:[],ambient:{}}, CARD=null;
@@ -798,7 +897,7 @@ function setView(name){
 }
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
-  for(const id of ['newworldwrap','npcwrap','mktwrap','parchwrap','invwrap','fatwrap']){
+  for(const id of ['herowrap','newworldwrap','npcwrap','mktwrap','parchwrap','invwrap','fatwrap']){
     const el=$(id);
     if(el&&!el.classList.contains('hidden')){el.classList.add('hidden');e.preventDefault();return;}
   }
@@ -1815,29 +1914,47 @@ async function marketTrade(act,key){await asTurn(async()=>{
   if(r.coins!=null)setCoins(r.coins);
   renderMarket(await api('/api/play/market'));
 });}
-let CB_MODE='attack', CB_CONS=[], CB_COINS=0;
+let CB_MODE='attack', CB_SKILL_ID=null, CB_SKILLS=[], CB_CONS=[], CB_COINS=0;
 function setCbMode(m){
-  CB_MODE=m;
+  CB_MODE=m;CB_SKILL_ID=null;
   document.querySelectorAll('#cbtact button[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  document.querySelectorAll('#cbskills button').forEach(b=>b.classList.remove('on'));
   renderCombatHint();
+}
+function triggerCbSkill(sid){
+  const s=CB_SKILLS.find(x=>x.id===sid);
+  if(!s)return;
+  if(s.target==='foe'){
+    CB_MODE='skill';CB_SKILL_ID=sid;
+    document.querySelectorAll('#cbtact button[data-m]').forEach(b=>b.classList.remove('on'));
+    document.querySelectorAll('#cbskills button').forEach(b=>b.classList.toggle('on',b.dataset.sid===sid));
+    renderCombatHint();
+  }else{
+    cbAct({type:'skill',skill:sid});
+  }
 }
 function renderCombatHint(){
   if(!CB)return;
+  if(CB_MODE==='skill'&&CB_SKILL_ID){
+    const s=CB_SKILLS.find(x=>x.id===CB_SKILL_ID);
+    $('cbhint').textContent='клик по врагу — применить «'+(s?s.name:'умение')+'»';
+    return;
+  }
   const me=CB.units.find(u=>u.id==='pc');
   const labels={attack:(me&&me.range>1)?('выстрел (дальность '+me.range+')'):'удар',
     heavy:'мощный удар (−2 к попаданию, +4 урон)',shove:'толчок (вплотную)',feint:'финт (преимущество на след. удар)'};
   $('cbhint').textContent='клик по клетке — шаг · клик по врагу — '+(labels[CB_MODE]||'удар');
 }
-async function openCombat(cb,head){CB=cb;CB_MODE='attack';
+async function openCombat(cb,head){CB=cb;CB_MODE='attack';CB_SKILL_ID=null;
   $('cbname').textContent=(head&&head.name)||'Бой';
   $('cbsub').textContent=(head&&head.sub)||'';
   $('combat').classList.remove('hidden');
   setCbMode('attack');
   renderCombat();
   const st=await api('/api/play/combat');
-  if(st&&st.active){CB_CONS=st.consumables||[];if(st.coins!=null)CB_COINS=st.coins;renderCombat();}
+  if(st&&st.active){CB_CONS=st.consumables||[];CB_SKILLS=st.skills||[];if(st.coins!=null)CB_COINS=st.coins;renderCombat();}
 }
-function closeCombat(){$('combat').classList.add('hidden');CB=null;CB_CONS=[];CB_MODE='attack';refreshInv();renderJobs();renderParty();}
+function closeCombat(){$('combat').classList.add('hidden');CB=null;CB_CONS=[];CB_SKILLS=[];CB_MODE='attack';CB_SKILL_ID=null;refreshInv();renderJobs();renderParty();refreshProgBadge();}
 function renderCombat(){
   if(!CB)return;
   $('cbturn').textContent=(CB.units.find(u=>u.id===CB.turn)||{}).name||'—';
@@ -1858,6 +1975,16 @@ function renderCombat(){
     aimBtn.classList.remove('hidden');
     aimBtn.disabled=!!(CB.moved>0||(me.status&&me.status.aimed));
   } else aimBtn.classList.add('hidden');
+  const skEl=$('cbskills');
+  if(CB_SKILLS.length){
+    skEl.classList.remove('hidden');
+    skEl.innerHTML=CB_SKILLS.map(s=>{
+      const spent=s.per_combat>0&&(s.used||0)>=s.per_combat;
+      const onCls=(CB_MODE==='skill'&&CB_SKILL_ID===s.id)?' on':'';
+      const manaTag=s.cost_mana?(' · '+s.cost_mana+'м'):'';
+      return `<button class="cbskillbtn${onCls}" data-sid="${esc(s.id)}" ${spent?'disabled':''} onclick="triggerCbSkill(this.dataset.sid)" title="${esc(s.desc)}"><img src="/api/play/icon/${encodeURIComponent(s.icon)}.svg?color=%23d9a441" alt="">${esc(s.name)} <span style="font-size:10px;opacity:.75">р.${s.rank}${manaTag}</span></button>`;
+    }).join('');
+  } else {skEl.classList.add('hidden');skEl.innerHTML='';}
   const consEl=$('cbcons');
   if(CB_CONS.length){
     consEl.classList.remove('hidden');
@@ -1892,7 +2019,10 @@ function renderCombat(){
   svg.querySelectorAll('.cbcell').forEach(e=>e.addEventListener('click',()=>cbAct({type:'move',x:+e.dataset.x,y:+e.dataset.y})));
   svg.querySelectorAll('.cbu').forEach(e=>e.addEventListener('click',ev=>{ev.stopPropagation();
     const u=CB.units.find(x=>x.id===e.dataset.id);
-    if(u&&u.side==='foes'){const m=CB_MODE;CB_MODE='attack';setCbMode('attack');cbAct({type:m,target:u.id});}}));
+    if(u&&u.side==='foes'){
+      if(CB_MODE==='skill'&&CB_SKILL_ID){const sid=CB_SKILL_ID;setCbMode('attack');cbAct({type:'skill',skill:sid,target:u.id});}
+      else{const m=CB_MODE;setCbMode('attack');cbAct({type:m,target:u.id});}
+    }}));
   renderCombatHint();
 }
 async function cbAct(a){await asTurn(async()=>{
@@ -1901,6 +2031,8 @@ async function cbAct(a){await asTurn(async()=>{
   if(!r||r.llm_error||r.limited)return;
   if(r.error){const el=$('cblog');el.innerHTML+='<div style="color:var(--red)">'+esc(r.error)+'</div>';el.scrollTop=el.scrollHeight;}
   if(r.consumables)CB_CONS=r.consumables;
+  if(r.skills)CB_SKILLS=r.skills;
+  if(r.toasts&&r.toasts.length)showToasts(r.toasts);
   if(r.coins!=null){CB_COINS=r.coins;setCoins(r.coins);}
   if(r.combat){CB=r.combat;renderCombat();}
   if(r.hp!=null)setHp(r.hp);
@@ -2222,9 +2354,196 @@ async function learnGlyph(gid,teacher){await asTurn(async()=>{
   if(r.gt!=null){GT=r.gt;setClock();}
   openMagic();  // перерисовать палитру/наставника с новым знанием
 });}
+// ── Герой, 6 древ классов, закалка, достижения, атлас 1800+ иконок ──
+let PROG=null, HERO_TAB='trees', HERO_CLS='warrior', HERO_SEL=null, ACH_CAT='all', ICON_Q='', ICON_CAT='', ICON_OFF=0;
+const STAT_RU={str:'СИЛ',dex:'ЛОВ',con:'ТЕЛ',int:'ИНТ',wis:'МДР',cha:'ХАР'};
+const KIND_RU={active:'Активный приём',trigger:'Триггер',rule:'Правило'};
+function iconUrl(slug,col){return '/api/play/icon/'+encodeURIComponent(slug||'crossed-swords')+'.svg?color='+encodeURIComponent(col||'#e9e6dd');}
+function showToasts(list){
+  const box=$('toastbox');if(!box||!list||!list.length)return;
+  list.forEach(t=>{
+    const el=document.createElement('div');el.className='toast';
+    el.innerHTML=`<img src="${iconUrl(t.icon,'#d9a441')}" alt=""><div><b style="color:var(--gold)">${esc(t.title||'Прогресс')}</b><div style="color:var(--dim);font-size:11.5px;margin-top:2px">${esc(t.text||'')}</div></div>`;
+    box.appendChild(el);setTimeout(()=>el.remove(),5500);
+  });
+}
+async function refreshProgBadge(){
+  const d=await safeApi('/api/play/progression');
+  if(!d||d.error)return;
+  PROG=d;
+  if($('lvlpill'))$('lvlpill').textContent='Ур. '+d.level;
+  const pts=(d.skill_points||0)+(d.stat_points||0);
+  const b=$('heroBadge');
+  if(b){b.textContent=pts;b.classList.toggle('hidden',pts<=0);}
+  if(d.toasts&&d.toasts.length)showToasts(d.toasts);
+}
+async function openHero(tab){
+  if(tab)HERO_TAB=tab;
+  $('herowrap').classList.remove('hidden');
+  const d=await api('/api/play/progression');
+  if(!d||d.error)return;
+  PROG=d;
+  if(d.primary_class&&!HERO_SEL)HERO_CLS=d.primary_class;
+  renderHero();
+}
+function setHeroTab(t){
+  HERO_TAB=t;
+  document.querySelectorAll('#herotabs button').forEach(b=>b.classList.toggle('on',b.dataset.ht===t));
+  renderHeroBody();
+}
+function renderHero(){
+  if(!PROG)return;
+  $('hLvl').textContent=PROG.level;
+  $('hXpTxt').textContent='XP '+PROG.xp_into+' / '+PROG.xp_need;
+  $('hHpTxt').textContent='Макс. HP '+PROG.max_hp;
+  $('hXpBar').style.width=Math.min(100,Math.round(100*PROG.xp_into/Math.max(1,PROG.xp_need)))+'%';
+  $('hSp').textContent=PROG.skill_points;
+  $('hStp').textContent=PROG.stat_points;
+  $('hCustN').textContent=PROG.custom_skills.length?('('+PROG.custom_skills.length+')'):'';
+  $('hAchN').textContent='('+PROG.achievements_unlocked+'/'+PROG.achievements_total+')';
+  $('hIconN').textContent=PROG.atlas_count?('('+PROG.atlas_count+')'):'';
+  if($('lvlpill'))$('lvlpill').textContent='Ур. '+PROG.level;
+  const pts=(PROG.skill_points||0)+(PROG.stat_points||0);
+  const b=$('heroBadge');if(b){b.textContent=pts;b.classList.toggle('hidden',pts<=0);}
+  if(PROG.toasts&&PROG.toasts.length)showToasts(PROG.toasts);
+  setHeroTab(HERO_TAB);
+}
+function renderHeroBody(){
+  const body=$('herobody');if(!body||!PROG)return;
+  const statHtml='<div class="statstrip">'+Object.keys(STAT_RU).map(k=>{
+    const v=(PROG.abilities||{})[k]||10, mod=Math.floor((v-10)/2);
+    const btn=PROG.stat_points>0?`<button onclick="spendStatUI('${k}')" title="+1 к характеристике">+</button>`:'';
+    return `<div class="statpill"><span>${STAT_RU[k]}</span><b>${v}</b><span style="color:var(--faint)">(${mod>=0?'+':''}${mod})</span>${btn}</div>`;
+  }).join('')+'</div>';
+
+  if(HERO_TAB==='trees'){
+    const cls=PROG.classes.find(c=>c.id===HERO_CLS)||PROG.classes[0];
+    if(!HERO_SEL||!cls.nodes.some(n=>n.id===HERO_SEL))HERO_SEL=cls.nodes[0].id;
+    const pills='<div class="clspills">'+PROG.classes.map(c=>
+      `<button type="button" class="clspill${c.id===cls.id?' on':''}" style="${c.id===cls.id?'border-color:'+c.color:''}" onclick="HERO_CLS='${c.id}';HERO_SEL=null;renderHeroBody()">
+        <img src="${iconUrl(c.icon,c.color)}" alt=""><span>${esc(c.name)}</span>
+        <span style="font-size:11px;color:var(--faint)">${c.learned_count}/${c.nodes.length}</span></button>`
+    ).join('')+'</div>';
+    const cols=[0,1,2].map(b=>{
+      const nodes=cls.nodes.filter(n=>n.branch===b).sort((a,z)=>a.tier-z.tier);
+      return `<div style="display:flex;flex-direction:column;gap:10px"><div class="treecol-h">${esc(cls.branches[b])}</div>`
+        +nodes.map(n=>{
+          const st=n.learned?'learned':(n.can_learn?'avail':'locked');
+          const sel=n.id===HERO_SEL?' sel':'';
+          const col=n.learned?'#d9a441':(n.can_learn?'#5db07a':'#9aa0ae');
+          return `<div class="tnode ${st}${sel}" onclick="HERO_SEL='${n.id}';renderHeroBody()">
+            ${n.learned?`<span class="trk">р.${n.rank}</span>`:''}
+            <img src="${iconUrl(n.icon,col)}" alt="">
+            <div class="tnm">${esc(n.name)}</div>
+            <div class="tkd">тир ${n.tier} · ${n.kind==='active'?'акт.':n.kind==='trigger'?'триг.':'прав.'}</div>
+          </div>`;
+        }).join('')+'</div>';
+    }).join('');
+    const nd=cls.nodes.find(n=>n.id===HERO_SEL)||cls.nodes[0];
+    const reqNames=(nd.requires||[]).map(rid=>{const r=cls.nodes.find(x=>x.id===rid);return r?r.name:rid;});
+    const insHtml=(nd.insights&&nd.insights.length)
+      ?`<div class="subcap" style="margin-top:4px">озарения (${nd.insights.length})</div>`+nd.insights.slice(-4).reverse().map(i=>`<div style="font-size:11.5px;color:var(--dim)">✦ [р.${i.rank}] ${esc(i.text)}</div>`).join('')
+      :'';
+    const learnBtn=nd.learned
+      ?`<div style="font-size:12px;color:#5db07a">✓ Изучено · Ранг <b>${nd.rank}</b>${nd.rank_pct?(' (+'+nd.rank_pct+'% к силе)'):''} · применений: ${nd.uses}</div>
+        <div class="tdbar"><i style="width:${Math.min(100,Math.round(100*nd.use_xp/Math.max(1,nd.use_need)))}%"></i></div>
+        <div style="font-size:11px;color:var(--faint)">Опыт мастерства: ${nd.use_xp} / ${nd.use_need} (растёт бесконечно от применения и инсайтов)</div>`
+      :(nd.can_learn
+        ?`<button class="castbtn" style="width:100%" onclick="learnSkillUI('${nd.id}')">Изучить умение (1 очко)</button>`
+        :`<div style="font-size:12px;color:var(--faint)">Недоступно: ${esc(nd.lock_reason||'')}</div>`);
+    const det=`<div class="treedetail">
+      <div class="tdhead"><div class="tdicon"><img src="${iconUrl(nd.icon,nd.learned?'#d9a441':cls.color)}" alt=""></div>
+        <div><div style="font:600 15px var(--serif);color:var(--ink)">${esc(nd.name)}</div>
+        <div style="font-size:11.5px;color:var(--dim)">${esc(cls.name)} · ${esc(cls.branches[nd.branch])} · тир ${nd.tier} · ${KIND_RU[nd.kind]||nd.kind}</div></div></div>
+      <div style="font:13px/1.55 var(--serif);color:var(--ink)">${esc(nd.desc)}</div>
+      ${nd.cost_mana?`<div style="font-size:11.5px;color:var(--gold)">Стоимость: ${nd.cost_mana} маны</div>`:''}
+      ${nd.per_combat?`<div style="font-size:11.5px;color:var(--dim)">За бой: ${nd.per_combat} раз</div>`:''}
+      ${reqNames.length?`<div style="font-size:11.5px;color:var(--faint)">Требует одно из: ${esc(reqNames.join(' / '))}</div>`:''}
+      ${learnBtn}${insHtml}
+    </div>`;
+    body.innerHTML=statHtml+pills+`<div style="font-size:12px;color:var(--dim)">${esc(cls.desc)}</div>`
+      +`<div class="treelayout"><div class="treegrid"><div class="treecols">${cols}</div></div>${det}</div>`;
+    return;
+  }
+
+  if(HERO_TAB==='custom'){
+    const cs=PROG.custom_skills||[];
+    body.innerHTML=statHtml+(cs.length
+      ?'<div class="achgrid">'+cs.map(s=>`<div class="achcard on">
+          <img src="${iconUrl(s.icon,'#d9a441')}" alt="">
+          <div style="flex:1;min-width:0">
+            <div style="font:600 14px var(--serif);color:var(--gold)">${esc(s.name)} <span style="font-size:11px;color:var(--ink)">р.${s.rank}${s.rank_pct?(' (+'+s.rank_pct+'%)'):''}</span></div>
+            <div style="font-size:12px;color:var(--ink);margin-top:3px">${esc(s.desc)}</div>
+            <div style="font-size:11px;color:var(--dim);font-style:italic;margin-top:4px">«${esc(s.origin||'')}»</div>
+            <div class="tdbar" style="margin-top:5px"><i style="width:${Math.min(100,Math.round(100*(s.use_xp||0)/Math.max(1,s.use_need||25)))}%"></i></div>
+          </div></div>`).join('')+'</div>'
+      :'<div style="padding:28px;text-align:center;color:var(--faint);font:italic 14px var(--serif)">Пока нет ситуативных умений. Соверши нестандартный поступок, выживи на волоске или заверши бой мирно — мир выкует тебе уникальное умение.</div>');
+    return;
+  }
+
+  if(HERO_TAB==='ach'){
+    const cats=[['all','Все'],['combat','Бой'],['tactics','Тактика'],['diplomacy','Дипломатия'],['party','Отряд'],['shadow','Тень'],['magic','Магия'],['craft','Ремесло'],['legend','Легенда']];
+    const bar='<div class="clspills">'+cats.map(([k,lbl])=>
+      `<button type="button" class="clspill${ACH_CAT===k?' on':''}" onclick="ACH_CAT='${k}';renderHeroBody()">${lbl}</button>`
+    ).join('')+'</div>';
+    const list=(PROG.achievements||[]).filter(a=>ACH_CAT==='all'||a.category===ACH_CAT);
+    body.innerHTML=bar+'<div class="achgrid">'+list.map(a=>`<div class="achcard ${a.unlocked?'on':'off'}">
+      <img src="${iconUrl(a.icon,a.unlocked?'#d9a441':'#7a8090')}" alt="">
+      <div style="flex:1;min-width:0">
+        <div style="font:600 13.5px var(--serif);color:${a.unlocked?'var(--gold)':'var(--ink)'}">${esc(a.title)}${a.creative?' <span style="font-size:10px;color:#5db07a">✦ творчество</span>':''}</div>
+        <div style="font-size:11.5px;color:var(--dim);margin-top:2px">${esc(a.desc)}</div>
+        ${a.reward_text?`<div style="font-size:11px;color:#5db07a;margin-top:4px">Награда: ${esc(a.reward_text)}</div>`:''}
+      </div></div>`).join('')+'</div>';
+    return;
+  }
+
+  if(HERO_TAB==='atlas'){
+    body.innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="iconQ" value="${esc(ICON_Q)}" placeholder="Поиск по 1844 иконкам (sword, dragon, fire, crown…)" oninput="ICON_Q=this.value;ICON_OFF=0;loadIconAtlas()" style="flex:1;min-width:200px;padding:7px 11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink)">
+      <div class="clspills" id="iconCats"></div>
+    </div><div id="iconInfo" style="font-size:11.5px;color:var(--dim)">Загрузка атласа…</div><div class="icongrid" id="iconGrid"></div>
+    <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
+      <button class="navbtn" id="iconPrev" onclick="ICON_OFF=Math.max(0,ICON_OFF-60);loadIconAtlas()">← назад</button>
+      <button class="navbtn" id="iconNext" onclick="ICON_OFF+=60;loadIconAtlas()">дальше →</button>
+    </div>`;
+    loadIconAtlas();
+  }
+}
+async function loadIconAtlas(){
+  const u='/api/play/icons?q='+encodeURIComponent(ICON_Q)+'&cat='+encodeURIComponent(ICON_CAT)+'&limit=60&offset='+ICON_OFF;
+  const d=await safeApi(u);if(!d)return;
+  const catEl=$('iconCats');
+  if(catEl){
+    const keys=['', ...Object.keys(d.categories||{})];
+    catEl.innerHTML=keys.map(k=>`<button type="button" class="clspill${ICON_CAT===k?' on':''}" style="padding:4px 9px;font-size:11.5px" onclick="ICON_CAT='${k}';ICON_OFF=0;loadIconAtlas()">${k||'все'} ${k?('('+d.categories[k]+')'):('('+d.count+')')}</button>`).join('');
+  }
+  if($('iconInfo'))$('iconInfo').textContent=`Показано ${d.items.length} из ${d.total} (всего в атласе: ${d.count} SVG-иконок, CC-BY-3.0 game-icons.net)`;
+  if($('iconGrid'))$('iconGrid').innerHTML=(d.items||[]).map(it=>
+    `<div class="iconcell" title="${esc(it.id)} · ${esc((it.tags||[]).join(', '))}">
+      <svg viewBox="0 0 512 512">${(it.paths||[]).map(p=>`<path d="${p}"/>`).join('')}</svg>
+      <span>${esc(it.id)}</span></div>`
+  ).join('');
+  if($('iconPrev'))$('iconPrev').disabled=ICON_OFF<=0;
+  if($('iconNext'))$('iconNext').disabled=(ICON_OFF+60)>=d.total;
+}
+async function learnSkillUI(sid){
+  const r=await api('/api/play/skill/learn',{skill:sid});
+  if(!r||r.error){push('sys',esc((r&&r.error)||'ошибка'));return;}
+  PROG={...r.prog,atlas_count:(PROG&&PROG.atlas_count)||1844,toasts:r.toasts||[]};
+  if(r.hp!=null)setHp(r.hp);
+  renderHero();
+}
+async function spendStatUI(st){
+  const r=await api('/api/play/stat/spend',{stat:st});
+  if(!r||r.error){push('sys',esc((r&&r.error)||'ошибка'));return;}
+  PROG={...r.prog,atlas_count:(PROG&&PROG.atlas_count)||1844,toasts:r.toasts||[]};
+  if(r.hp!=null)setHp(r.hp);
+  renderHero();
+}
 // возобновить бой после перезагрузки страницы
 api('/api/play/combat').then(r=>{if(r.active)openCombat(r.combat,{name:r.lair.name,sub:(r.lair.env_ru||r.lair.env)+' · CR '+r.lair.cr});});
 renderParty();
+refreshProgBadge();
 </script>
 </body>
 </html>

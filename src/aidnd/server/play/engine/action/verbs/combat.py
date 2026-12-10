@@ -46,6 +46,7 @@ def _lethal_present_npc(text: str, npc: str | None, people: dict, loc, crof) -> 
 def _start_duel(npc: str, people: dict, crof: dict, loc, cr2b: dict, out: dict) -> dict:
     """Enter combat against a present NPC (shared by verb=="attack" and the lethal-phrasing
     catch in the free-narration fallback)."""
+    from aidnd.progression.combat_exec import apply_combat_start_rules
     from aidnd.server.play.mechanics.party import party_combatants, party_remove
 
     ff = _ff()
@@ -56,6 +57,7 @@ def _start_duel(npc: str, people: dict, crof: dict, loc, cr2b: dict, out: dict) 
     foe.side = "foes"
     party_side = [ff._pc_combatant(), *party_combatants(exclude={npc})]
     enc = ff.Encounter(party_side, [foe], seed=f"duel|{npc}|{ff._mt()}", w=9, h=7)
+    apply_combat_start_rules(enc)
     _S["combat"] = {
         "enc": enc,
         "npc": npc,

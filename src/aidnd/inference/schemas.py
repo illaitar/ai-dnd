@@ -92,14 +92,15 @@ class IntentStepSchema(BaseModel):
 
 
 class IntentPlanSchema(BaseModel):
-    """Validated arbiter response: verdict + capped step list."""
+    """Validated arbiter response: verdict + capped step list + optional creative-feat flag."""
 
     verdict: str = "do"
     plan: list[dict[str, Any]] = Field(default_factory=list)
+    creative: bool = False
 
 
 def validate_intent_plan(raw: dict[str, Any], cap: int = 3) -> dict[str, Any]:
-    """Normalize and clamp raw arbiter output into `{verdict, plan}`."""
+    """Normalize and clamp raw arbiter output into `{verdict, plan, creative}`."""
     if not isinstance(raw, dict):
         return IntentPlanSchema(verdict="do", plan=[{"verb": "wait", "detail": ""}]).model_dump()
     steps = raw.get("plan") if isinstance(raw.get("plan"), list) else [raw]
@@ -110,7 +111,8 @@ def validate_intent_plan(raw: dict[str, Any], cap: int = 3) -> dict[str, Any]:
         steps = [{"verb": "wait", "detail": detail or ""}]
     if len(steps) > 1:
         steps = [s for s in steps if (s.get("verb") or "wait") != "wait"] or steps[:1]
-    return IntentPlanSchema(verdict=verdict, plan=steps[: max(1, cap)]).model_dump()
+    creative = bool(raw.get("creative"))
+    return IntentPlanSchema(verdict=verdict, plan=steps[: max(1, cap)], creative=creative).model_dump()
 
 
 class VerdictSchema(BaseModel):

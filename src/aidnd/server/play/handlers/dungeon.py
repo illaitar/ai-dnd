@@ -201,11 +201,14 @@ def _room_obstacles(r: dict) -> set:
 
 
 def _room_fight(rid: int, units, head_sub: str, boss: bool) -> dict:
+    from aidnd.progression.combat_exec import apply_combat_start_rules
+
     st = _dng()
     r = st["d"]["rooms"][rid]
     party_side = [_pc_combatant(), *party_combatants()]
     enc = Encounter(party_side, units, seed=f"dfight|{st['d']['seed']}|{rid}|{_mt()}",
                     obstacles=_room_obstacles(r))
+    apply_combat_start_rules(enc)
     cb = {"enc": enc, "droom": rid,
           "head": {"name": r.get("name") or f"Комната {rid + 1}", "sub": head_sub}}
     if boss:

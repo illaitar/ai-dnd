@@ -153,6 +153,17 @@ def _act_sync(text: str) -> dict:
     if it is None:
         return {"narr": ["(мир задумался и не понял — попробуй иначе)"], "gt": _gt()}
     res = _run_plan(it.get("plan") or [it], sc, text)
+    if it.get("creative") and not res.get("fail") and len(text) >= 16:
+        from aidnd.progression.skill_forge import forge_creative_skill_llm
+        from aidnd.progression.state import add_situational_skill, load_prog, unlock_achievement
+
+        prog = load_prog()
+        used = {c.get("icon", "") for c in (prog.get("custom_skills") or {}).values()}
+        forged = forge_creative_skill_llm(sc["location"]["name"], text, _model(), used_icons=used)
+        if forged:
+            c_skill, c_ach = forged
+            extra = add_situational_skill(c_skill) + unlock_achievement(c_ach["id"], custom=c_ach)
+            res.setdefault("narr", []).extend(extra)
     _pc_remember(f"я: {text[:80]}", 0.2)
     t = _world_tick_fast() if not res.get("combat") else {"feed": [], "address": []}
     return {**res, **t, "gt": _gt(), "coins": _pc_coins(), "hp": _pc_hp()}

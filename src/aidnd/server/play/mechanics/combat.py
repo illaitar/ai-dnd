@@ -405,15 +405,20 @@ def _pc_combatant(
     pb=None,
     ctx: MechanicsContext | None = None,
 ):
+    from aidnd.progression.state import effective_abilities, effective_max_hp
+
     explicit = _has_explicit(ctx, session, store, pb)
     sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
     rows = [(r["item_id"], st.get_item(r["item_id"])) for r in st.inventory(wid, "pc")]
     weapons = [it for _i, it in rows if it and it["kind"] == "weapon"]
     weapon = max(weapons, key=lambda w: w["worth"], default=None)
     if weapon and weapon.get("attrs"):
         weapon = {**weapon, "bonus": _derived_amount(weapon, "attack")}
     hp = sess["pc_hp"] if explicit and sess.get("pc_hp") is not None else _pc_hp()
-    combatant = from_pc(_PC_CAP.abilities, hp, cfg_pb["pc_max_hp"], weapon=weapon)
+    max_hp = effective_max_hp(cfg_pb["pc_max_hp"], ctx=mctx)
+    ab = effective_abilities(_PC_CAP.abilities, ctx=mctx)
+    combatant = from_pc(ab, hp, max_hp, weapon=weapon)
     combatant.on_hit = _weapon_elements(weapon)
     combatant.ac += max(
         (_derived_amount(it, "defense") for _i, it in rows if it and it["kind"] == "armor"),
@@ -630,12 +635,17 @@ def _duel_wrapup(
         p.state.memory.add("чужак напал на меня и сбежал", _mt(), 0.8, about=[PLAYER])
         _npc_save(pid)
         out["narr"].append("Ты уходишь из драки. Позор переживёшь.")
+    from aidnd.progression.combat_exec import on_combat_end_progression
     from aidnd.server.play.mechanics.party import party_combat_wrapup
 
+    had_ally_death = any(u.side == "party" and u.id != "pc" and not u.alive for u in enc.units.values())
     out["narr"].extend(
         party_combat_wrapup(
             enc, 0, f"стычке с {p.name}" if p else "стычке", won=(status == "won"), ctx=mctx
         )
+    )
+    out["narr"].extend(
+        on_combat_end_progression(enc, status, had_companion_death=had_ally_death, ctx=mctx)
     )
     _pc_save()
     sess["combat"] = None
@@ -713,14 +723,25 @@ def _droom_wrapup(
             out["coins"] = _pc_coins(ctx=mctx)
     else:
         out["narr"].append("Ты пятишься из комнаты — они не преследуют дальше своих стен.")
+    from aidnd.progression.combat_exec import on_combat_end_progression
     from aidnd.server.play.mechanics.party import party_combat_wrapup
 
+    had_ally_death = any(u.side == "party" and u.id != "pc" and not u.alive for u in enc.units.values())
     out["narr"].extend(
         party_combat_wrapup(
             enc,
             loot_coins,
             st_d.get("d", {}).get("name") or lair.get("name") or "подземелье",
             won=(stt in ("won", "parley")),
+            ctx=mctx,
+        )
+    )
+    out["narr"].extend(
+        on_combat_end_progression(
+            enc,
+            stt,
+            is_incident=bool(st_d.get("inc") and cb.get("droom") == st_d.get("d", {}).get("goal")),
+            had_companion_death=had_ally_death,
             ctx=mctx,
         )
     )
@@ -851,10 +872,17 @@ def _combat_wrapup(
     else:
         out["narr"].append("Ты уходишь из боя. Логово осталось за ними.")
         _pc_remember(f"отступил из {l['name']}", 0.5)
+    from aidnd.progression.combat_exec import on_combat_end_progression
     from aidnd.server.play.mechanics.party import party_combat_wrapup
 
+    had_ally_death = any(u.side == "party" and u.id != "pc" and not u.alive for u in enc.units.values())
     out["narr"].extend(
         party_combat_wrapup(enc, loot_coins, l["name"], won=(status in ("won", "parley")), ctx=mctx)
+    )
+    out["narr"].extend(
+        on_combat_end_progression(
+            enc, status, is_lair=True, had_companion_death=had_ally_death, ctx=mctx
+        )
     )
     _pc_save()
     sess["combat"] = None
@@ -882,22 +910,39 @@ def _pc_combat_consumables(
 
 @router.get("/api/play/combat")
 def combat_state():
+    from aidnd.progression.state import active_combat_skills
+
     cb = _S.get("combat")
     if not cb:
         return {"active": False}
+    enc = cb["enc"]
+    used_map = getattr(enc, "_used_skills", {}) or {}
+    skills = [
+        {**s, "used": int(used_map.get(s["id"], 0))}
+        for s in active_combat_skills()
+    ]
     return {
         "active": True,
-        "combat": cb["enc"].view(),
+        "combat": enc.view(),
         "head": cb.get("head") or {},
         "lair": cb.get("lair"),
         "hp": _pc_hp(),
         "coins": _pc_coins(),
         "consumables": _pc_combat_consumables(),
+        "skills": skills,
     }
 
 
 @router.post("/api/play/combat_act")
 async def combat_act(request: Request):
+    from aidnd.progression.combat_exec import check_pc_survival_triggers, execute_combat_skill
+    from aidnd.progression.state import (
+        active_combat_skills,
+        bump_counter,
+        pop_toasts,
+        unlock_achievement,
+    )
+
     cb = _S.get("combat")
     if not cb:
         return {"error": "боя нет"}
@@ -906,6 +951,9 @@ async def combat_act(request: Request):
     cur = enc.current()
     err = None
     a = b.get("type")
+    flags = getattr(enc, "_pc_flags", None)
+    if flags is None:
+        flags = enc._pc_flags = {}
     if cur and cur.id == "pc" and cur.incapacitated():
         enc._log(f"{cur.name} {'связан' if cur.status.get('bound') else 'спит'} — ход потерян.")
         enc.end_turn()
@@ -913,15 +961,33 @@ async def combat_act(request: Request):
         if a == "move":
             err = enc.act_move(cur, int(b.get("x", cur.x)), int(b.get("y", cur.y)))
         elif a == "attack":
+            had_adv = cur.status.get("advantage", 0) > 0
+            tgt = enc.units.get(str(b.get("target")))
             err = enc.act_attack(cur, str(b.get("target")))
+            if not err and had_adv and flags.get("feint_used") and tgt and not tgt.alive:
+                unlock_achievement("ach_feint_finish")
         elif a == "heavy":
             err = enc.act_heavy(cur, str(b.get("target")))
+            if not err and bump_counter("tactics", 1) >= 3:
+                unlock_achievement("ach_tactician")
         elif a == "shove":
             err = enc.act_shove(cur, str(b.get("target")))
+            if not err and bump_counter("tactics", 1) >= 3:
+                unlock_achievement("ach_tactician")
         elif a == "feint":
             err = enc.act_feint(cur, str(b.get("target")))
+            if not err:
+                flags["feint_used"] = True
+                if bump_counter("tactics", 1) >= 3:
+                    unlock_achievement("ach_tactician")
         elif a == "aim":
             err = enc.act_aim(cur)
+            if not err and bump_counter("tactics", 1) >= 3:
+                unlock_achievement("ach_tactician")
+        elif a == "skill":
+            sid = str(b.get("skill") or "")
+            tgt_id = b.get("target")
+            err, _notes = execute_combat_skill(enc, sid, str(tgt_id) if tgt_id else None)
         elif a == "use_item":
             iid = str(b.get("item") or "")
             it = _store().get_item(iid) if iid else None
@@ -939,6 +1005,7 @@ async def combat_act(request: Request):
                 fx = _apply_consumable(it)
                 _store().inv_move(_wid(), iid, "used")
                 _pc_save()
+                flags["used_potion"] = True
                 err = enc.act_use_consumable(cur, it["name"], fx)
         elif a == "parley":
             try:
@@ -960,18 +1027,22 @@ async def combat_act(request: Request):
                 "combat": enc.view(),
                 "error": (
                     f"неизвестное действие «{a}» — принимаются: "
-                    "move {x,y}, attack|heavy|shove|feint {target}, aim, use_item {item}, "
-                    "parley {gold?}, dodge, flee, end"
+                    "move {x,y}, attack|heavy|shove|feint {target}, aim, skill {skill,target?}, "
+                    "use_item {item}, parley {gold?}, dodge, flee, end"
                 ),
             }
         if err:
+            used_map = getattr(enc, "_used_skills", {}) or {}
             return {
                 "combat": enc.view(),
                 "error": err,
                 "consumables": _pc_combat_consumables(),
+                "skills": [{**s, "used": int(used_map.get(s["id"], 0))} for s in active_combat_skills()],
                 "coins": _pc_coins(),
             }
-        if a in ("attack", "heavy", "shove", "feint", "use_item", "parley", "dodge", "flee"):
+        if a in ("attack", "heavy", "shove", "feint", "use_item", "parley", "dodge", "flee") or (
+            a == "skill" and enc.acted
+        ):
             if enc.status() == "active":
                 enc.end_turn()
     guard = 0
@@ -984,17 +1055,22 @@ async def combat_act(request: Request):
         if c is None or c.id == "pc":
             break
         enc.ai_turn(c)
+        check_pc_survival_triggers(enc)
         guard += 1
     if enc.status() != "active":
-        return {"combat": enc.view(), "over": _combat_wrapup(enc, cb), "gt": _gt()}
+        over = _combat_wrapup(enc, cb)
+        return {"combat": enc.view(), "over": over, "toasts": pop_toasts(), "gt": _gt()}
     pc_u = enc.units.get("pc")
     if pc_u:
         _pc_hp(set_to=max(0, pc_u.hp))
+    used_map = getattr(enc, "_used_skills", {}) or {}
     return {
         "combat": enc.view(),
         "hp": _pc_hp(),
         "coins": _pc_coins(),
         "consumables": _pc_combat_consumables(),
+        "skills": [{**s, "used": int(used_map.get(s["id"], 0))} for s in active_combat_skills()],
+        "toasts": pop_toasts(),
         "gt": _gt(),
     }
 

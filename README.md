@@ -4,6 +4,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Live Demo](https://img.shields.io/badge/demo-kleit.pserver.space-c9a24e.svg)](https://kleit.pserver.space)
+[![License: MIT](https://img.shields.io/badge/license-MIT-6f9e72.svg)](LICENSE)
 
 Russian-language AI-D&D game set in a living frontier town (**1,354 autonomous NPCs** with utility minds, affect loops, long-term memory, needs, and agendas). Each player gets an isolated world assembled from pre-generated pools; time is turn-based (**player action = world tick**).
 

@@ -11,6 +11,7 @@ Key functions
 -------------
 deal_attempt(...) -> dict | None : Deal chain gate—validate stakes, roll
   persuasion vs. NPC DC (honesty/malice), create contract on success.
+_deal_jobs(...) -> list : Execute active hired jobs at dawn.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ from aidnd.server.play.engine.core import (
     _witness_crime,
 )
 
+from .context import MechanicsContext, resolve_ctx
+
 DEAL_KINDS = ("dead", "bring", "visit", "befriend")
 
 
@@ -40,22 +43,52 @@ def _clean(d: dict) -> dict:
     return {k: v for k, v in d.items() if k not in ("id", "status")}
 
 
-def _scene_witnesses(npc: str, manner: str) -> list:
-    """Who heard the pitch: people in YOUR zone (scene audibility); whisper — no one but the two of us."""
+def _ctx(ctx: MechanicsContext | None = None, *, session=None, store=None, pb=None):
+    return resolve_ctx(
+        ctx,
+        session=session,
+        store=store,
+        pb=pb,
+        default_session=_S,
+        default_store_fn=_store,
+        default_wid_fn=_wid,
+        default_pb=PB,
+    )
+
+
+def _scene_witnesses(npc: str, manner: str, *, session=None) -> list:
+    """Who heard the pitch: people in YOUR zone (scene audibility); whisper — no one else."""
     if manner == "stealthily":
         return []
-    lv = _S.get("live") or {}
+    sess = _S if session is None else session
+    lv = sess.get("live") or {}
     zmap = lv.get("zonemap") or {}
     mine = zmap.get(PLAYER)
-    return [pid for pid, z in zmap.items()
-            if pid not in (PLAYER, npc) and z is not None and z == mine]
+    return [
+        pid
+        for pid, z in zmap.items()
+        if pid not in (PLAYER, npc) and z is not None and z == mine
+    ]
 
 
-def deal_attempt(npc: str, deal: dict, manner: str, out: dict,
-                 people, crof, loc) -> dict | None:
+def deal_attempt(
+    npc: str,
+    deal: dict,
+    manner: str,
+    out: dict,
+    people,
+    crof,
+    loc,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict | None:
     """Deal gate. None — "not a deal" (empty stake/kind): let the phrase go as dialogue."""
     from aidnd.server.play.engine import deeds as _deeds
 
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
     p = people[npc]
     kind = str(deal.get("kind") or "").strip()
     try:
@@ -63,7 +96,7 @@ def deal_attempt(npc: str, deal: dict, manner: str, out: dict,
     except (TypeError, ValueError):
         stake = 0
     if kind not in DEAL_KINDS or stake <= 0:
-        return None                                   # no stake — ordinary persuasion (dialogue)
+        return None
     raw_t = str(deal.get("target") or "").strip()
     target = raw_t if raw_t in people else None
     want_txt = str(deal.get("want") or "")[:60]
@@ -71,7 +104,7 @@ def deal_attempt(npc: str, deal: dict, manner: str, out: dict,
         out["narr"].append(f"{p.name} щурится: «Кого? Говори прямо — или не говори вовсе».")
         out["fail"] = True
         return out
-    coins = _store().purse_get(_wid(), "pc")
+    coins = st.purse_get(wid, "pc")
     if coins < stake:
         out["narr"].append(f"Сулишь {stake} зм, а в кошеле {coins}. {p.name} не дурак.")
         out["fail"] = True
@@ -79,125 +112,202 @@ def deal_attempt(npc: str, deal: dict, manner: str, out: dict,
 
     tr = p.state.config.traits
     rel = p.state.rel(PLAYER)
-    wit = _scene_witnesses(npc, manner)
+    wit = _scene_witnesses(npc, manner, session=sess)
     tname = people[target].name if target else want_txt
     if kind == "dead":
-        # own person — refuse without roll: kinship by name or warm relations with target
         t_aff = p.state.relationships.get(target, {}).get("affinity", 0)
         kin = p.name.split()[-1] == people[target].name.split()[-1]
-        if kin or t_aff > PB["deal_kin_aff"]:
-            p.state.memory.add(f"чужак предлагал мне убить {tname} — СВОЕГО", _mt(), 0.9,
-                               about=[PLAYER, target])
+        if kin or t_aff > cfg_pb["deal_kin_aff"]:
+            p.state.memory.add(
+                f"чужак предлагал мне убить {tname} — СВОЕГО",
+                _mt(),
+                0.9,
+                about=[PLAYER, target],
+            )
             rel["affinity"] = min(rel["affinity"], -0.4)
-            rel["anchored"] = True                       # сговор об убийстве СВОЕГО — не забудется (медленный спад)
-            _deeds.record(PLAYER, "solicit", obj=npc, place=str(loc), witnesses=wit,
-                          data={"kind": kind, "target": target, "stake": stake})
+            rel["anchored"] = True
+            _deeds.record(
+                PLAYER,
+                "solicit",
+                obj=npc,
+                place=str(loc),
+                witnesses=wit,
+                data={"kind": kind, "target": target, "stake": stake},
+            )
             _npc_save(npc)
             out["narr"].append(f"{p.name} каменеет: «{tname} мне не чужой. Уйди с глаз».")
             out["fail"] = True
             return out
-        if tr.get("honesty", 0.5) >= PB["deal_flat_honesty"] and \
-                tr.get("malice", 0.5) <= PB["deal_flat_malice"]:
-            wn = _witness_crime(people, crof, loc, npc,
-                                f"предлагал мне золото за убийство ({tname}!)",
-                                weight=PB["crime_solicit"])
-            _deeds.record(PLAYER, "solicit", obj=npc, place=str(loc), witnesses=wit,
-                          data={"kind": kind, "target": target, "stake": stake})
+        if (
+            tr.get("honesty", 0.5) >= cfg_pb["deal_flat_honesty"]
+            and tr.get("malice", 0.5) <= cfg_pb["deal_flat_malice"]
+        ):
+            wn = _witness_crime(
+                people,
+                crof,
+                loc,
+                npc,
+                f"предлагал мне золото за убийство ({tname}!)",
+                weight=cfg_pb["crime_solicit"],
+            )
+            _deeds.record(
+                PLAYER,
+                "solicit",
+                obj=npc,
+                place=str(loc),
+                witnesses=wit,
+                data={"kind": kind, "target": target, "stake": stake},
+            )
             _npc_save(npc)
-            lv = _S.get("live")
-            if lv is not None:                       # hall shudders: salient scene event
+            lv = sess.get("live")
+            if lv is not None:
                 lv["salient"] = f"{p.name} кричит: чужак сулил золото за душегубство!"
-            out["narr"].append(f"{p.name} отшатывается: «Да ты душегуб!» — и не понижает "
-                               f"голоса. Свидетелей: {wn}. Город такое помнит.")
+            out["narr"].append(
+                f"{p.name} отшатывается: «Да ты душегуб!» — и не понижает "
+                f"голоса. Свидетелей: {wn}. Город такое помнит."
+            )
             out["fail"] = True
             return out
 
-    # DC: deal price vs stake, temperament, relations — all from PB and mind-state
-    price = PB[f"deal_price_{kind}"]
-    dc = PB[f"deal_dc_{kind}"]
-    dc += tr.get("honesty", 0.5) * (PB["deal_honesty_dead_k"] if kind == "dead"
-                                    else PB["deal_honesty_k"])
+    price = cfg_pb[f"deal_price_{kind}"]
+    dc = cfg_pb[f"deal_dc_{kind}"]
+    dc += tr.get("honesty", 0.5) * (
+        cfg_pb["deal_honesty_dead_k"] if kind == "dead" else cfg_pb["deal_honesty_k"]
+    )
     if kind == "dead":
-        dc -= tr.get("malice", 0.5) * PB["deal_malice_dead_k"]
-    adq = (stake / price - 1.0) * PB["deal_adq_k"]
-    dc -= max(-PB["deal_adq_clamp"], min(PB["deal_adq_clamp"], adq))
-    dc -= rel["affinity"] * PB["deal_aff_k"] + rel.get("fear", 0) * PB["deal_fear_k"]
+        dc -= tr.get("malice", 0.5) * cfg_pb["deal_malice_dead_k"]
+    adq = (stake / price - 1.0) * cfg_pb["deal_adq_k"]
+    dc -= max(-cfg_pb["deal_adq_clamp"], min(cfg_pb["deal_adq_clamp"], adq))
+    dc -= rel["affinity"] * cfg_pb["deal_aff_k"] + rel.get("fear", 0) * cfg_pb["deal_fear_k"]
     dc = round(dc)
-    n = int(_store().flag_get(_wid(), f"deal|{npc}") or 0) + 1
-    _store().flag_set(_wid(), f"deal|{npc}", str(n))
+    n = int(st.flag_get(wid, f"deal|{npc}") or 0) + 1
+    st.flag_set(wid, f"deal|{npc}", str(n))
     roll = random.Random(f"deal|{npc}|{n}").randint(1, 20)
     mod = _PC_CAP.mod("cha")
-    _gt_add(PB["talk_min"])
+    _gt_add(cfg_pb["talk_min"])
     verdict = f"Убеждение: {roll}+{mod} против {dc}"
     if roll + mod < dc:
         p.state.memory.add(
-            (f"чужак сговаривался со мной о тёмном деле ({tname}) — не сошлись в цене"
-             if kind == "dead" else f"чужак предлагал уговор ({stake} зм) — я отказался"),
-            _mt(), 0.7, about=[PLAYER])
+            (
+                f"чужак сговаривался со мной о тёмном деле ({tname}) — не сошлись в цене"
+                if kind == "dead"
+                else f"чужак предлагал уговор ({stake} зм) — я отказался"
+            ),
+            _mt(),
+            0.7,
+            about=[PLAYER],
+        )
         if kind == "dead":
-            _deeds.record(PLAYER, "solicit", obj=npc, place=str(loc), witnesses=wit,
-                          data={"kind": kind, "target": target, "stake": stake})
+            _deeds.record(
+                PLAYER,
+                "solicit",
+                obj=npc,
+                place=str(loc),
+                witnesses=wit,
+                data={"kind": kind, "target": target, "stake": stake},
+            )
         _npc_save(npc)
         out["narr"].append(f"{verdict} — {p.name} долго смотрит и качает головой: «Не пойдёт».")
         out["fail"] = True
         return out
 
-    # AGREED: escrow, contract, agenda, word with deadline — everything is real
-    _store().purse_add(_wid(), "pc", -stake)
-    summary = {"dead": f"убрать {tname}", "bring": f"добыть {want_txt or 'обещанное'}",
-               "visit": f"прийти: {want_txt or 'куда уговорились'}",
-               "befriend": f"сойтись с {tname}"}[kind]
-    cid = f"deal|{npc}|{_gt()}"
-    _store().save_contract(_wid(), cid, "active", {
-        "giver": "pc", "executor": npc, "kind": kind, "target": target,
-        "want": want_txt, "stake": stake, "made_gt": _gt(),
-        "due_gt": _gt() + PB["deal_due_min"], "title": summary,
-    })
-    p.state.agendas.insert(0, Agenda(
-        f"исполнить уговор с чужаком: {summary} (задаток взят, {stake} зм)", "hired", 0.9))
-    _deeds.promise_make(npc, PLAYER, what=summary, when_ru="утром", where="",
-                        node=None, place_label=str(loc), witnesses=wit)
-    p.state.memory.add(f"взял у чужака задаток {stake} зм: {summary}", _mt(), 0.9,
-                       about=[PLAYER] + ([target] if target else []))
+    st.purse_add(wid, "pc", -stake)
+    summary = {
+        "dead": f"убрать {tname}",
+        "bring": f"добыть {want_txt or 'обещанное'}",
+        "visit": f"прийти: {want_txt or 'куда уговорились'}",
+        "befriend": f"сойтись с {tname}",
+    }[kind]
+    now_gt = sess["gt"] if (session is not None or ctx is not None) and "gt" in sess else _gt()
+    cid = f"deal|{npc}|{now_gt}"
+    st.save_contract(
+        wid,
+        cid,
+        "active",
+        {
+            "giver": "pc",
+            "executor": npc,
+            "kind": kind,
+            "target": target,
+            "want": want_txt,
+            "stake": stake,
+            "made_gt": now_gt,
+            "due_gt": now_gt + cfg_pb["deal_due_min"],
+            "title": summary,
+        },
+    )
+    p.state.agendas.insert(
+        0, Agenda(f"исполнить уговор с чужаком: {summary} (задаток взят, {stake} зм)", "hired", 0.9)
+    )
+    _deeds.promise_make(
+        npc,
+        PLAYER,
+        what=summary,
+        when_ru="утром",
+        where="",
+        node=None,
+        place_label=str(loc),
+        witnesses=wit,
+    )
+    p.state.memory.add(
+        f"взял у чужака задаток {stake} зм: {summary}",
+        _mt(),
+        0.9,
+        about=[PLAYER] + ([target] if target else []),
+    )
     _pc_remember(f"нанял {p.name}: {summary} за {stake} зм", 0.8, about=[npc])
     _npc_save(npc)
-    out["narr"].append(f"{verdict} — сговорились. {stake} зм уходят задатком. "
-                       f"{p.name}, не глядя: «Сделаю. Не ищи меня до срока».")
+    out["narr"].append(
+        f"{verdict} — сговорились. {stake} зм уходят задатком. "
+        f"{p.name}, не глядя: «Сделаю. Не ищи меня до срока»."
+    )
     out["refresh"] = True
     return out
 
 
-def _deal_jobs() -> list:
+def _deal_jobs(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
     """Morning: hired jobs execute in REAL world — blood contract = auto-resolve
     executor vs target (same engine as clears); overdue = stake return."""
     from aidnd.combat.auto import resolve as combat_resolve
     from aidnd.server.play.engine import deeds as _deeds
-    from aidnd.server.play.mechanics.combat import _combatant_from_npc
+    from aidnd.server.play.mechanics.combat import _combatant_from_npc, _contract_on_death
 
-    people = _S.get("people") or {}
-    dead = {k.split("|", 1)[1] for k in _store().flags_prefix(_wid(), "dead|")}
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    people = sess.get("people") or {}
+    dead = {k.split("|", 1)[1] for k in st.flags_prefix(wid, "dead|")}
+    now_gt = sess["gt"] if (session is not None or ctx is not None) and "gt" in sess else _gt()
     news = []
-    for d in _store().contracts(_wid(), "active"):
+    for d in st.contracts(wid, "active"):
         if d.get("giver") != "pc" or not d.get("executor"):
             continue
         ex, cid = d["executor"], d["id"]
-        if ex not in people or ex in dead:             # executor left — stake back
-            _store().purse_add(_wid(), "pc", d["stake"])
-            _store().save_contract(_wid(), cid, "failed", _clean(d))
+        if ex not in people or ex in dead:
+            st.purse_add(wid, "pc", d["stake"])
+            st.save_contract(wid, cid, "failed", _clean(d))
             continue
-        if d["kind"] != "dead":                        # other kinds: deadline passed — word broken
-            if _gt() > d["due_gt"]:
-                _store().purse_add(_wid(), "pc", d["stake"])
-                _store().save_contract(_wid(), cid, "failed", _clean(d))
-                _pc_remember(f"{people[ex].name} не исполнил уговор — задаток вернулся", 0.5,
-                             about=[ex])
+        if d["kind"] != "dead":
+            if now_gt > d["due_gt"]:
+                st.purse_add(wid, "pc", d["stake"])
+                st.save_contract(wid, cid, "failed", _clean(d))
+                _pc_remember(
+                    f"{people[ex].name} не исполнил уговор — задаток вернулся",
+                    0.5,
+                    about=[ex],
+                )
             continue
-        if _gt() < d["made_gt"] + PB["deal_night_min"]:
-            continue                                   # dirty work happens at night — not right away
+        if now_gt < d["made_gt"] + cfg_pb["deal_night_min"]:
+            continue
         tgt = d.get("target")
         if not tgt or tgt in dead or tgt not in people:
-            _store().purse_add(_wid(), ex, d["stake"])  # target already dead — counts as done
-            _store().save_contract(_wid(), cid, "done", _clean(d))
+            st.purse_add(wid, ex, d["stake"])
+            st.save_contract(wid, cid, "done", _clean(d))
             continue
         hunter = _combatant_from_npc(ex, people[ex])
         prey = _combatant_from_npc(tgt, people[tgt])
@@ -205,35 +315,41 @@ def _deal_jobs() -> list:
         r = combat_resolve([hunter], [prey], seed=f"dealkill|{cid}")
         tname = people[tgt].name
         if r["status"] == "won":
-            _store().flag_set(_wid(), f"dead|{tgt}")
-            (_S.get("crof") or {}).pop(tgt, None)
-            from aidnd.server.play.mechanics.combat import _contract_on_death
-
-            _contract_on_death(tgt)
-            _deeds.record(ex, "murder", obj=tgt, place="глухой час", witnesses=[],
-                          data={"hired_by": "pc", "stake": d["stake"]})
-            _store().purse_add(_wid(), ex, d["stake"])
-            _store().save_contract(_wid(), cid, "done", _clean(d))
+            st.flag_set(wid, f"dead|{tgt}")
+            (sess.get("crof") or {}).pop(tgt, None)
+            _contract_on_death(tgt, ctx=mctx)
+            _deeds.record(
+                ex,
+                "murder",
+                obj=tgt,
+                place="глухой час",
+                witnesses=[],
+                data={"hired_by": "pc", "stake": d["stake"]},
+            )
+            st.purse_add(wid, ex, d["stake"])
+            st.save_contract(wid, cid, "done", _clean(d))
             people[ex].state.memory.add(
-                f"сделал грязную работу ({tname}) — задаток отработан", _mt(), 0.9,
-                about=[PLAYER, tgt])
+                f"сделал грязную работу ({tname}) — задаток отработан",
+                _mt(),
+                0.9,
+                about=[PLAYER, tgt],
+            )
             _npc_save(ex)
             news.append(f"{tname} — найден(а) мёртвым(ой). Город гудит, стража рыщет.")
         else:
-            _store().purse_add(_wid(), "pc", d["stake"])
-            _store().save_contract(_wid(), cid, "failed", _clean(d))
+            st.purse_add(wid, "pc", d["stake"])
+            st.save_contract(wid, cid, "failed", _clean(d))
             ex_fell = ex in (r.get("fallen") or [])
             if ex_fell:
-                _store().flag_set(_wid(), f"dead|{ex}")
-                (_S.get("crof") or {}).pop(ex, None)
-                from aidnd.server.play.mechanics.combat import _contract_on_death
-
-                _contract_on_death(ex)
+                st.flag_set(wid, f"dead|{ex}")
+                (sess.get("crof") or {}).pop(ex, None)
+                _contract_on_death(ex, ctx=mctx)
                 _pc_remember(f"{people[ex].name} погиб на деле — задаток вернулся", 0.6, about=[ex])
                 news.append(f"ночью у {tname} была драка — нападавший ({people[ex].name}) убит")
             else:
                 people[ex].state.memory.add(
-                    f"не смог: {tname} отбился(лась) — я едва ушёл", _mt(), 0.9, about=[tgt])
+                    f"не смог: {tname} отбился(лась) — я едва ушёл", _mt(), 0.9, about=[tgt]
+                )
                 _npc_save(ex)
                 _pc_remember(f"{people[ex].name} не сдюжил — задаток вернулся", 0.6, about=[ex])
                 news.append(f"ночью у {tname} была драка — отбился(лась) от ночного гостя")

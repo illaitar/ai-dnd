@@ -1,6 +1,7 @@
 """Game loop — CONTRACTS: quests from agendas (steps-predicates) + bulletin board.
 
-Layer mechanics/ (see docs/loop.md).
+Layer mechanics/ (see docs/loop.md). Stateful functions accept optional
+`(session, store, pb)` or `ctx: MechanicsContext` for session-agnostic execution.
 
 Key functions
 -------------
@@ -37,9 +38,32 @@ from aidnd.server.play.engine.core import (
 )
 from aidnd.server.play.mechanics.items import _cont_holder, _materialize_npc
 
-# ------------------------------------------- CONTRACTS (quests from agendas) --- #
-# Quest = delegated NPC need: want-PREDICATE over world (regardless of HOW you obtain) + real
-# reward. Goal chosen from REAL things in world (building containers, valuables of others).
+from .context import MechanicsContext, resolve_ctx
+
+
+def _ctx(ctx: MechanicsContext | None = None, *, session=None, store=None, pb=None):
+    return resolve_ctx(
+        ctx,
+        session=session,
+        store=store,
+        pb=pb,
+        default_session=_S,
+        default_store_fn=_store,
+        default_wid_fn=_wid,
+        default_pb=PB,
+    )
+
+
+def _has_explicit(ctx, session, store, pb) -> bool:
+    return any(x is not None for x in (ctx, session, store, pb))
+
+
+def _mat_npc(pid: str, layer: str, mctx: MechanicsContext, explicit: bool) -> None:
+    if explicit:
+        _materialize_npc(pid, layer, ctx=mctx)
+    else:
+        _materialize_npc(pid, layer)
+
 
 _CONTRACT_SYS = (
     "Ты — житель фронтирного городка, которому нужна помощь чужака. По твоей натуре и долгой цели выбери "
@@ -58,8 +82,9 @@ _CONTRACT_SYS = (
 )
 
 
-def _build_step(spec, npc, p, cands, own, others) -> dict | None:
+def _build_step(spec, npc, p, cands, own, others, *, session=None) -> dict | None:
     """Check and assemble ONE contract step from LLM spec (goal — from real world). None — invalid."""
+    sess = _S if session is None else session
     kind = (
         spec.get("kind")
         if spec.get("kind") in ("bring", "deliver", "visit", "befriend", "dead")
@@ -92,7 +117,7 @@ def _build_step(spec, npc, p, cands, own, others) -> dict | None:
             where=f"вручить: {who[1].name}",
         )
     elif kind == "visit":
-        pl = next((k for k in _S["geom"]["keys"] if k["label"] == tgt), None)
+        pl = next((k for k in sess["geom"]["keys"] if k["label"] == tgt), None)
         if not pl:
             return None
         step.update(target=pl["node"], target_name=pl["label"], where=f"место: {pl['label']}")
@@ -101,7 +126,7 @@ def _build_step(spec, npc, p, cands, own, others) -> dict | None:
         if not who:
             return None
         step.update(target=who[0], target_name=who[1].name, where=f"человек: {who[1].name}")
-    else:  # dead — only true enemy of giver
+    else:
         who = next(
             (
                 (oid, o)
@@ -121,22 +146,30 @@ def _build_step(spec, npc, p, cands, own, others) -> dict | None:
     return step
 
 
-def _contract_candidates(giver: str) -> list:
+def _contract_candidates(
+    giver: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
     """Real goals for contract: contents of building containers + valuables OF OTHER people."""
+    sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
     out = []
-    giver_work = (_S.get("people") or {}).get(giver)
+    giver_work = (sess.get("people") or {}).get(giver)
     giver_work = giver_work.work if giver_work else None
-    for bid in list(_S.get("cr2b", {}).values()):
+    for bid in list((sess.get("cr2b") or {}).values()):
         if bid == giver_work:
-            continue  # don't ask from OWN building — absurd
-        bd = _store().get_building(_wid(), bid)
+            continue
+        bd = st.get_building(wid, bid)
         if not bd:
             continue
         nm_b = _binfo(bid)["name"]
         for cnt in bd["data"].get("containers") or []:
             for it_s in (cnt.get("contents") or [])[:2]:
                 out.append({"name": it_s, "where": f"{cnt['name']} ({nm_b})"})
-    for pid, p in sorted((_S.get("people") or {}).items()):
+    for pid, p in sorted((sess.get("people") or {}).items()):
         if pid == giver:
             continue
         for v in ((p.persona or {}).get("valuables") or [])[:1]:
@@ -144,55 +177,72 @@ def _contract_candidates(giver: str) -> list:
     return out[:24]
 
 
-def _contract_offer(npc: str) -> dict | None:
-    """Personal request in conversation: once per person (flag coffer). Mechanics decides WHAT is possible,
-    LLM requests IN CHARACTER."""
-    p = _S["people"][npc]
-    last = _store().flag_get(_wid(), f"coffer|{npc}")
+def _contract_offer(
+    npc: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict | None:
+    """Personal request in conversation: once per person (flag coffer)."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    p = sess["people"][npc]
+    now_gt = sess["gt"] if explicit and "gt" in sess else _gt()
+    last = st.flag_get(wid, f"coffer|{npc}")
     if last:
         try:
-            if _gt() - int(last) < 2880:             # asked recently — doesn't whine; 2 days and can ask again
+            if now_gt - int(last) < 2880:
                 return None
-        except ValueError:                           # old flag format (no gt) — expired
+        except ValueError:
             pass
     rel = p.state.relationships.get(PLAYER, {"affinity": 0.0})
-    if rel.get("affinity", 0) < PB["contract_enemy_aff"]:  # don't do business with obvious enemy
+    if rel.get("affinity", 0) < cfg_pb["contract_enemy_aff"]:
         return None
-    r = _make_contract(npc, "offered")
+    r = _make_contract(npc, "offered", ctx=mctx) if explicit else _make_contract(npc, "offered")
     if r:
-        _store().flag_set(_wid(), f"coffer|{npc}", str(_gt()))
+        st.flag_set(wid, f"coffer|{npc}", str(now_gt))
     return r
 
 
-def _make_contract(npc: str, status: str) -> dict | None:
-    """Core contract generation for NPC (request/announcement): agenda → candidates → LLM → steps.
-    Saves contract with given status. None — only 'nothing to offer/invalid';
-    LLM unavailability raised as exception."""
-    p = _S["people"][npc]
-    mgr = _model()
-    if not (p.state.agendas or []):  # long goal — lazy, on first need
+def _make_contract(
+    npc: str,
+    status: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict | None:
+    """Core contract generation for NPC (request/announcement): agenda → candidates → LLM → steps."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    p = sess["people"][npc]
+    mgr = sess.get("model") if explicit and sess.get("model") is not None else _model()
+    if not (p.state.agendas or []):
         ag0 = plan_agenda(p.state, MWorld(), {"roles": {npc: p.role}}, mgr)
         if ag0:
             p.state.agendas.append(ag0)
     if not (p.state.agendas or []):
         return None
-    _materialize_npc(npc, "pockets")
-    purse = _store().purse_get(_wid(), npc)
+    _mat_npc(npc, "pockets", mctx, explicit)
+    purse = st.purse_get(wid, npc)
     reward_item = None
-    if purse < PB["contract_poor_purse"]:  # poor pays with thing, not coin
-        rows = [
-            (r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), npc)
-        ]
+    if purse < cfg_pb["contract_poor_purse"]:
+        rows = [(r["item_id"], st.get_item(r["item_id"])) for r in st.inventory(wid, npc)]
         rows = [(i, it) for i, it in rows if it and it["kind"] != "key"]
         if not rows:
             return None
         reward_item = max(rows, key=lambda x: x[1]["worth"])
-    cands = _contract_candidates(npc)
-    random.Random(f"cands|{npc}").shuffle(cands)  # different order to different givers — against echo
-    others = [(pid, o) for pid, o in sorted((_S.get("people") or {}).items()) if pid != npc]
-    own = [(r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), npc)]
+    cands = _contract_candidates(npc, ctx=mctx)
+    random.Random(f"cands|{npc}").shuffle(cands)
+    others = [(pid, o) for pid, o in sorted((sess.get("people") or {}).items()) if pid != npc]
+    own = [(r["item_id"], st.get_item(r["item_id"])) for r in st.inventory(wid, npc)]
     own = [(i, it) for i, it in own if it and it["kind"] != "key"]
-    places = [k["label"] for k in _S["geom"]["keys"]]
+    places = [k["label"] for k in sess["geom"]["keys"]]
     ag = p.state.agendas[0]
     pay_line = (
         f"Наличность: {purse} зм."
@@ -233,15 +283,15 @@ def _make_contract(npc: str, status: str) -> dict | None:
     offer = validate_contract_offer(d, default_reward=5)
     specs = offer["steps"]
     steps = []
-    for spec in specs[:3]:  # chain up to 3 steps; any invalid → reject
-        st = _build_step(spec, npc, p, cands, own, others)
-        if not st:
+    for spec in specs[:3]:
+        step_obj = _build_step(spec, npc, p, cands, own, others, session=sess)
+        if not step_obj:
             return None
-        steps.append(st)
+        steps.append(step_obj)
     if not steps:
         return None
     raw_reward = offer["reward"]
-    first = steps[0]  # top-level = FIRST step (compatibility)
+    first = steps[0]
     data = {
         "giver": npc,
         "giver_name": p.name,
@@ -251,7 +301,7 @@ def _make_contract(npc: str, status: str) -> dict | None:
         "reward": (
             0
             if reward_item
-            else max(PB["contract_reward_min"], min(raw_reward, purse))
+            else max(cfg_pb["contract_reward_min"], min(raw_reward, purse))
         ),
         "reward_item": (reward_item[0] if reward_item else None),
         "reward_name": (reward_item[1]["name"] if reward_item else None),
@@ -259,7 +309,7 @@ def _make_contract(npc: str, status: str) -> dict | None:
         "why": getattr(ag, "summary", ""),
     }
     cid = f"ct:{npc}:{_mt()}"
-    _store().save_contract(_wid(), cid, status, data)
+    st.save_contract(wid, cid, status, data)
     return {"id": cid, **data}
 
 
@@ -271,7 +321,7 @@ _KIND_VERB = {
     "dead": "покончить с",
 }
 
-_KIND_DONE_TEXT = {  # completion summary for want-less contracts (no bring/deliver "want", no target)
+_KIND_DONE_TEXT = {
     "dead": "цель устранена",
     "visit": "поручение исполнено",
     "befriend": "дружба сведена",
@@ -305,56 +355,84 @@ def _step_desc(step: dict) -> str:
     return f"{v} «{tgt}»" + (f" ({step['where']})" if step.get("where") else "")
 
 
-def _ct_advance(ct: dict, step_narr: str) -> str:
+def _ct_advance(
+    ct: dict,
+    step_narr: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str:
     """Current step complete: if last — payout; else step++ and hint for next."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
     steps = _ct_steps(ct)
     nstep = ct.get("step", 0) + 1
     if nstep >= len(steps):
-        return _contract_complete(ct)
+        return _contract_complete(ct, ctx=mctx) if explicit else _contract_complete(ct)
     data = {k: v for k, v in ct.items() if k not in ("id", "status")}
     data["step"] = nstep
-    _store().save_contract(_wid(), ct["id"], "active", data)
+    st.save_contract(wid, ct["id"], "active", data)
     from aidnd.server.play.engine.journal import j_beat
-    j_beat(ct["id"], "step", {
-        "step_narr": step_narr, "next": _step_desc(steps[nstep]),
-        "n": nstep + 1, "total": len(steps),
-    })
+
+    j_beat(
+        ct["id"],
+        "step",
+        {
+            "step_narr": step_narr,
+            "next": _step_desc(steps[nstep]),
+            "n": nstep + 1,
+            "total": len(steps),
+        },
+    )
     return f"{step_narr} Шаг {nstep} из {len(steps)}. Дальше: {_step_desc(steps[nstep])}."
 
 
-def _contract_complete(ct: dict) -> str:
+def _contract_complete(
+    ct: dict,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str:
     """Full payout of ANY completed contract: reward, trust, memory, log."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
     giver = ct["giver"]
-    p = (_S.get("people") or {}).get(giver)
+    p = (sess.get("people") or {}).get(giver)
     if p is None:
         data = {k: v for k, v in ct.items() if k not in ("id", "status")}
         if ct.get("src") == "sift":
             data["arc"] = {**(data.get("arc") or {}), "beat": "closed"}
-        _store().save_contract(_wid(), ct["id"], "done", data)
+        st.save_contract(wid, ct["id"], "done", data)
         return f"Уговор исполнен, но заказчика ({ct.get('giver_name', 'его')}) уже нет в городе."
-    _materialize_npc(giver, "pockets")  # so there's something to pay with
-    if ct.get("reward_item"):  # reward with thing (poor)
-        held = any(r["item_id"] == ct["reward_item"] for r in _store().inventory(_wid(), giver))
+    _mat_npc(giver, "pockets", mctx, explicit)
+    if ct.get("reward_item"):
+        held = any(r["item_id"] == ct["reward_item"] for r in st.inventory(wid, giver))
         if held:
-            _store().inv_move(_wid(), ct["reward_item"], "pc")
+            st.inv_move(wid, ct["reward_item"], "pc")
             paid = f"{p.name} отдаёт обещанное — «{ct.get('reward_name')}»"
         else:
-            reward = min(ct.get("reward") or 5, _store().purse_get(_wid(), giver))
+            reward = min(ct.get("reward") or 5, st.purse_get(wid, giver))
             if reward > 0:
-                _store().purse_add(_wid(), giver, -reward)
-                coins = _store().purse_add(_wid(), "pc", reward)
+                st.purse_add(wid, giver, -reward)
+                coins = st.purse_add(wid, "pc", reward)
                 paid = f"обещанной вещи у {p.name} уже нет — отдаёт {reward} зм (кошель: {coins})"
             else:
                 paid = f"обещанной вещи у {p.name} уже нет, а кошель пуст"
     else:
-        reward = min(ct["reward"], _store().purse_get(_wid(), giver))
-        _store().purse_add(_wid(), giver, -reward)
-        coins = _store().purse_add(_wid(), "pc", reward)
+        reward = min(ct["reward"], st.purse_get(wid, giver))
+        st.purse_add(wid, giver, -reward)
+        coins = st.purse_add(wid, "pc", reward)
         paid = f"{p.name} отсыпает тебе {reward} зм (кошель: {coins})"
     data = {k: v for k, v in ct.items() if k not in ("id", "status")}
-    if ct.get("src") == "sift":  # honest bridge's arc: the act is over, the giver's card stops gnawing
+    if ct.get("src") == "sift":
         data["arc"] = {**(data.get("arc") or {}), "beat": "closed"}
-    _store().save_contract(_wid(), ct["id"], "done", data)
+    st.save_contract(wid, ct["id"], "done", data)
     what = ct.get("want") or ct.get("target_name")
     if what:
         _suf = " доставлен" if ct.get("kind") in ("bring", "deliver") else ""
@@ -362,58 +440,77 @@ def _contract_complete(ct: dict) -> str:
     else:
         summary = _KIND_DONE_TEXT.get(ct.get("kind"), "исполнено")
     from aidnd.server.play.engine.journal import j_beat
-    j_beat(ct["id"], "done", {
-        "giver_name": p.name, "what": summary, "kind": ct.get("kind"),
-    })
-    p.state.rel(PLAYER)["trust"] = min(1.0, p.state.rel(PLAYER)["trust"] + PB["complete_trust"])
-    p.state.rel(PLAYER)["affinity"] = min(1.0, p.state.rel(PLAYER)["affinity"] + PB["complete_aff"])
-    p.state.rel(PLAYER)["anchored"] = True               # исполненная просьба — прочная связь (медленный спад)
+
+    j_beat(
+        ct["id"],
+        "done",
+        {
+            "giver_name": p.name,
+            "what": summary,
+            "kind": ct.get("kind"),
+        },
+    )
+    p.state.rel(PLAYER)["trust"] = min(1.0, p.state.rel(PLAYER)["trust"] + cfg_pb["complete_trust"])
+    p.state.rel(PLAYER)["affinity"] = min(
+        1.0, p.state.rel(PLAYER)["affinity"] + cfg_pb["complete_aff"]
+    )
+    p.state.rel(PLAYER)["anchored"] = True
     p.state.memory.add("чужак исполнил мою просьбу. Надёжный человек", _mt(), 0.85, about=[PLAYER])
     from aidnd.server.play.engine import deeds as _deeds
 
-    _deeds.record(PLAYER, "favor", obj=giver, place=ct.get("where") or "",
-                  data={"kind": ct.get("kind"), "what": ct.get("want") or ct.get("target_name")})
+    _deeds.record(
+        PLAYER,
+        "favor",
+        obj=giver,
+        place=ct.get("where") or "",
+        data={"kind": ct.get("kind"), "what": ct.get("want") or ct.get("target_name")},
+    )
     _pc_remember(
         f"исполнил просьбу {p.name} ({ct['kind']}: {ct.get('want') or ct.get('target_name')})",
         0.6,
         about=[giver],
     )
     _npc_save(giver)
-    if ct.get("src") == "sift":  # honest bridge (Inc 1): advance the giver's REAL agenda + re-plan
+    if ct.get("src") == "sift":
         from aidnd.server.play.engine.quests import bridge as _qb
 
         try:
-            gw = _giver_world(ct)
-            if gw is not None and _qb.quest_writeback(ct, gw, _model()):
+            gw = _giver_world(ct, ctx=mctx) if explicit else _giver_world(ct)
+            mgr = sess.get("model") if explicit and sess.get("model") is not None else _model()
+            if gw is not None and _qb.quest_writeback(ct, gw, mgr):
                 _npc_save(giver)
-        except Exception:  # noqa: BLE001 — writeback must NEVER break the payout it follows
+        except Exception:  # noqa: BLE001
             pass
     return f"Уговор исполнен! {paid}."
 
 
-def _giver_world(ct: dict) -> tuple | None:
-    """Build the giver-relative (state, world) the bridge consumes: the giver's Body carries their
-    REAL store loot (purse + inventory) so have/wealth predicates read true; each dead-disjunct target
-    gets a Body reflecting its dead-flag; affinity reads state.relationships. Dormant in Inc 1 — only
-    src:"sift" contracts (Inc 2+) ever reach it."""
+def _giver_world(
+    ct: dict,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> tuple | None:
+    """Build the giver-relative (state, world) the bridge consumes."""
     from aidnd.mind import Body as _MBody
     from aidnd.mind import Item as _MItem
     from aidnd.mind import World as _MWorld
 
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
     giver = ct["giver"]
-    p = (_S.get("people") or {}).get(giver)
+    p = (sess.get("people") or {}).get(giver)
     if p is None:
         return None
-    _materialize_npc(giver, "pockets")
+    _mat_npc(giver, "pockets", mctx, explicit)
     loot = []
-    coins = _store().purse_get(_wid(), giver)
+    coins = st.purse_get(wid, giver)
     if coins > 0:
-        # PB["wealth"] need = f(purse): the wealth predicate (_wealth sums item .value) reads coins at
-        # face value — the coin item carries the FULL purse as its value, not a capped [0..1] relevance,
-        # so «накопить N монет» can actually be met by the giver receiving coins.
         loot.append(_MItem("кошель", float(coins), kind="coin", amount=coins))
-    for r in _store().inventory(_wid(), giver):
-        it = _store().get_item(r["item_id"])
+    for r in st.inventory(wid, giver):
+        it = st.get_item(r["item_id"])
         if it:
             loot.append(_MItem(it["name"], min(1.0, (it.get("worth") or 0) / 40)))
     w = _MWorld()
@@ -422,32 +519,50 @@ def _giver_world(ct: dict) -> tuple | None:
         if cond.get("type") == "dead":
             vid = cond.get("id")
             if vid and vid not in w.bodies:
-                dead = bool(_store().flag_get(_wid(), f"dead|{vid}"))
+                dead = bool(st.flag_get(wid, f"dead|{vid}"))
                 w.add(_MBody(id=vid, place="", hp=0 if dead else 10, alive=not dead))
     return p.state, w
 
 
-def _sift_maybe_close() -> str | None:
-    """Predicate-driven close for emergent (src:"sift") contracts (spec §3a 'however obtained'):
-    any active sift contract whose done_any holds for the giver completes now, whatever route made it
-    true. Improvised contracts are skipped — their step engine stays authoritative."""
+def _sift_maybe_close(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str | None:
+    """Predicate-driven close for emergent (src:'sift') contracts."""
     from aidnd.server.play.engine.quests import bridge as _qb
 
-    for ct in _store().contracts(_wid(), "active"):
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    for ct in st.contracts(wid, "active"):
         if ct.get("src") != "sift":
             continue
-        gw = _giver_world(ct)
+        gw = _giver_world(ct, ctx=mctx) if explicit else _giver_world(ct)
         if gw is not None and _qb.done_any_met(ct, gw):
-            return _contract_complete(ct)
+            return _contract_complete(ct, ctx=mctx) if explicit else _contract_complete(ct)
     return None
 
 
-def _contract_on_give(npc: str, it: dict) -> str | None:
+def _contract_on_give(
+    npc: str,
+    it: dict,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str | None:
     """give closes CURRENT step: bring (brought to giver) and deliver (handed to recipient)."""
-    hit = _sift_maybe_close()  # sift closes predicate-driven, whatever route was taken
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    hit = _sift_maybe_close(ctx=mctx) if explicit else _sift_maybe_close()
     if hit:
         return hit
-    for ct in _store().contracts(_wid(), "active"):
+    for ct in st.contracts(wid, "active"):
         cur = _ct_cur(ct)
         kind = cur.get("kind", "bring")
         want = cur.get("want") or ""
@@ -457,14 +572,16 @@ def _contract_on_give(npc: str, it: dict) -> str | None:
             and want
             and (_tokens_ru(want) & _tokens_ru(it["name"]))
         ):
-            return _ct_advance(ct, "Есть, добыто.")
+            return _ct_advance(ct, "Есть, добыто.", ctx=mctx) if explicit else _ct_advance(
+                ct, "Есть, добыто."
+            )
         if (
             kind == "deliver"
             and cur.get("target") == npc
             and want
             and (_tokens_ru(want) & _tokens_ru(it["name"]))
         ):
-            tgt = _S["people"][npc]
+            tgt = sess["people"][npc]
             tgt.state.memory.add(
                 f"чужак передал мне «{it['name']}» от {ct['giver_name']}",
                 _mt(),
@@ -472,44 +589,77 @@ def _contract_on_give(npc: str, it: dict) -> str | None:
                 about=[PLAYER, ct["giver"]],
             )
             _npc_save(npc)
-            return _ct_advance(ct, "Передал из рук в руки.")
+            return _ct_advance(ct, "Передал из рук в руки.", ctx=mctx) if explicit else _ct_advance(
+                ct, "Передал из рук в руки."
+            )
     return None
 
 
-def _contract_on_move(loc: int) -> str | None:
+def _contract_on_move(
+    loc: int,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str | None:
     """visit: reached location — current step complete."""
     from aidnd.server.play.engine.quests import twist as _twist
 
-    node_of = (_S.get("crof") or {}).get
-    _twist.on_visit(loc, node_of)                       # emergent twist reveal on villain-node visit
-    hit = _sift_maybe_close()  # sift closes predicate-driven, whatever route was taken
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    node_of = (sess.get("crof") or {}).get
+    _twist.on_visit(loc, node_of)
+    hit = _sift_maybe_close(ctx=mctx) if explicit else _sift_maybe_close()
     if hit:
         return hit
-    for ct in _store().contracts(_wid(), "active"):
+    for ct in st.contracts(wid, "active"):
         cur = _ct_cur(ct)
         if cur.get("kind") == "visit" and cur.get("target") == loc:
-            return _ct_advance(ct, "Место осмотрено.")
+            return _ct_advance(ct, "Место осмотрено.", ctx=mctx) if explicit else _ct_advance(
+                ct, "Место осмотрено."
+            )
     return None
 
 
-def _contract_on_talk(npc: str) -> str | None:
+def _contract_on_talk(
+    npc: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str | None:
     """befriend: target took to you — current step complete."""
-    hit = _sift_maybe_close()  # sift closes predicate-driven, whatever route was taken
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    hit = _sift_maybe_close(ctx=mctx) if explicit else _sift_maybe_close()
     if hit:
         return hit
-    for ct in _store().contracts(_wid(), "active"):
+    for ct in st.contracts(wid, "active"):
         cur = _ct_cur(ct)
         if cur.get("kind") == "befriend" and cur.get("target") == npc:
-            rel = _S["people"][npc].state.relationships.get(PLAYER, {})
-            if rel.get("affinity", 0) >= PB["befriend_aff"]:
-                return _ct_advance(ct, "Он проникся к тебе.")
+            rel = sess["people"][npc].state.relationships.get(PLAYER, {})
+            if rel.get("affinity", 0) >= cfg_pb["befriend_aff"]:
+                return _ct_advance(ct, "Он проникся к тебе.", ctx=mctx) if explicit else _ct_advance(
+                    ct, "Он проникся к тебе."
+                )
     return None
 
 
-def _board_ads() -> list:
+def _board_ads(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
     """Announcements on pole — contracts with board status (NPCs posted by their agendas)."""
+    _sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
     out = []
-    for ct in _store().contracts(_wid(), "board"):
+    for ct in st.contracts(wid, "board"):
         cur = _ct_cur(ct)
         out.append(
             {
@@ -527,43 +677,61 @@ def _board_ads() -> list:
     return out
 
 
-def _board_publish() -> list:
+def _board_publish(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
     """Morning: busy townsperson posts announcement on pole (same contract generator)."""
-    people = _S.get("people") or {}
-    ads = _store().contracts(_wid(), "board")
-    if len(ads) >= PB["board_max_ads"]:
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    people = sess.get("people") or {}
+    ads = st.contracts(wid, "board")
+    if len(ads) >= cfg_pb["board_max_ads"]:
         return []
     taken = {a["giver"] for a in ads}
     cands = [pid for pid, p in sorted(people.items()) if p.work and pid not in taken]
     if not cands:
         return []
-    npc = random.Random(f"boardpub|{_gt() // 1440}").choice(cands)
+    now_gt = sess["gt"] if explicit and "gt" in sess else _gt()
+    npc = random.Random(f"boardpub|{now_gt // 1440}").choice(cands)
     try:
-        r = _make_contract(npc, "board")
-    except Exception:  # noqa: BLE001 — posting doesn't break morning
+        r = _make_contract(npc, "board", ctx=mctx) if explicit else _make_contract(npc, "board")
+    except Exception:  # noqa: BLE001
         return []
     return [f"{people[npc].name} повесил объявление на городскую доску"] if r else []
 
 
-def _consume_world_item(want: str, where: str) -> None:
-    """Thing from announcement completed by NPC → it REALLY leaves the world: from building container rows
-    (not materialized) or from cont-holder (materialized). Do not touch 'person-carried'."""
+def _consume_world_item(
+    want: str,
+    where: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> None:
+    """Thing from announcement completed by NPC → it REALLY leaves the world."""
+    sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
     m = re.search(r"\(([^)]+)\)\s*$", where or "")
     if not m:
         return
     bname = m.group(1)
-    for bid in set((_S.get("cr2b") or {}).values()):
-        bd = _store().get_building(_wid(), bid)
+    for bid in set((sess.get("cr2b") or {}).values()):
+        bd = st.get_building(wid, bid)
         if not bd or _binfo(bid)["name"] != bname:
             continue
         data = bd["data"]
         for cnt in data.get("containers") or []:
             holder = _cont_holder(bid, cnt["name"])
-            if _store().flag_get(_wid(), f"seeded|{holder}"):
-                for r in _store().inventory(_wid(), holder):  # container already live
-                    it = _store().get_item(r["item_id"])
+            if st.flag_get(wid, f"seeded|{holder}"):
+                for r in st.inventory(wid, holder):
+                    it = st.get_item(r["item_id"])
                     if it and (_tokens_ru(it["name"]) & _tokens_ru(want)):
-                        _store().inv_drop(_wid(), r["item_id"])
+                        st.inv_drop(wid, r["item_id"])
                         return
             else:
                 cts = cnt.get("contents") or []
@@ -571,29 +739,38 @@ def _consume_world_item(want: str, where: str) -> None:
                 if hit:
                     cnt["contents"] = [x for x in cts if x != hit]
                     node = bd.get("node") or 0
-                    _store().save_building(
-                        _wid(), bid, bool(bd.get("is_key")), node, bd.get("sign"), data
+                    st.save_building(
+                        wid, bid, bool(bd.get("is_key")), node, bd.get("sign"), data
                     )
                     return
         return
 
 
-def _board_npc_fulfill() -> list:
-    """Morning: someone from townspeople removes announcement and fulfills it (world lives without player).
-    bring-thing REALLY disappears from container — world doesn't lie."""
-    rng = random.Random(f"boardful|{_gt() // 1440}")
+def _board_npc_fulfill(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
+    """Morning: someone from townspeople removes announcement and fulfills it."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    now_gt = sess["gt"] if explicit and "gt" in sess else _gt()
+    rng = random.Random(f"boardful|{now_gt // 1440}")
     news = []
-    for ct in _store().contracts(_wid(), "board"):
-        if rng.random() > PB["board_npc_fulfill"]:
+    for ct in st.contracts(wid, "board"):
+        if rng.random() > cfg_pb["board_npc_fulfill"]:
             continue
         cur = _ct_cur(ct)
         if cur.get("kind") == "bring" and cur.get("want"):
             try:
-                _consume_world_item(cur["want"], cur.get("where", ""))
-            except Exception:  # noqa: BLE001 — cleanup doesn't break morning
+                _consume_world_item(cur["want"], cur.get("where", ""), ctx=mctx)
+            except Exception:  # noqa: BLE001
                 pass
-        _store().save_contract(
-            _wid(), ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
+        st.save_contract(
+            wid, ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
         )
         news.append(f"с доски сняли: «{_step_desc(_ct_cur(ct))}» — выполнено горожанином")
     return news

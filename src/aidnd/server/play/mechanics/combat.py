@@ -1,6 +1,7 @@
 """Game loop — COMBAT AND GUILD: lairs, ranks/badge, duels, auto-resolve.
 
-mechanics/ layer (see docs/loop.md).
+mechanics/ layer (see docs/loop.md). Stateful functions accept optional
+`(session, store, pb)` or `ctx: MechanicsContext` for session-agnostic execution.
 
 Key functions
 -------------
@@ -53,11 +54,36 @@ from aidnd.server.play.mechanics.items import (
     _rar_tag,
 )
 
+from .context import MechanicsContext, resolve_ctx
 
-# ---------------------------------------- LAIRS, GUILD, COMBAT (BG-lite) --- #
-def _lairs() -> list:
+
+def _ctx(ctx: MechanicsContext | None = None, *, session=None, store=None, pb=None):
+    return resolve_ctx(
+        ctx,
+        session=session,
+        store=store,
+        pb=pb,
+        default_session=_S,
+        default_store_fn=_store,
+        default_wid_fn=_wid,
+        default_pb=PB,
+    )
+
+
+def _has_explicit(ctx, session, store, pb) -> bool:
+    return any(x is not None for x in (ctx, session, store, pb))
+
+
+def _lairs(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
     """Lairs around city: deterministic from bestiary data (type/CR/env), cleared — in store."""
-    if _S.get("lairs") is None:
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    if sess.get("lairs") is None:
         import math
 
         rng = random.Random("lairs|1")
@@ -67,11 +93,11 @@ def _lairs() -> list:
             "Forest": "Лес", "Hill": "Холмы", "Grassland": "Степь",
             "Swamp": "Болото", "Ruin": "Руины", "Caverns": "Пещеры",
         }
-        for i in range(PB["lairs"]):
-            ang = (i / PB["lairs"]) * 6.2832 + rng.uniform(-0.3, 0.3)
+        for i in range(cfg_pb["lairs"]):
+            ang = (i / cfg_pb["lairs"]) * 6.2832 + rng.uniform(-0.3, 0.3)
             rr = 300 * (1.25 + rng.uniform(0, 0.45))
-            cr = PB["lair_cr_near"] + (PB["lair_cr_far"] - PB["lair_cr_near"]) * (
-                i / max(1, PB["lairs"] - 1)
+            cr = cfg_pb["lair_cr_near"] + (cfg_pb["lair_cr_far"] - cfg_pb["lair_cr_near"]) * (
+                i / max(1, cfg_pb["lairs"] - 1)
             )
             env = rng.choice(envs)
             units = pick_encounter(cr, env, seed=f"lair|{i}")
@@ -88,13 +114,12 @@ def _lairs() -> list:
                     "y": round(350 + math.sin(ang) * rr * 0.72, 1),
                 }
             )
-        _S["lairs"] = out
+        sess["lairs"] = out
     return [
-        {**l, "cleared": bool(_store().flag_get(_wid(), f"cleared|{l['id']}"))} for l in _S["lairs"]
+        {**l, "cleared": bool(st.flag_get(wid, f"cleared|{l['id']}"))} for l in sess["lairs"]
     ]
 
 
-# ---- GUILD RANKS (data): name · CR ceiling for contract · number of closed contracts needed ---- #
 GUILD_RANKS = (
     {"name": "Медь", "cr_max": 1.0, "need": 0},
     {"name": "Бронза", "cr_max": 2.0, "need": 2},
@@ -108,70 +133,114 @@ def _rank_by_name(nm: str) -> int:
     return next((i for i, r in enumerate(GUILD_RANKS) if r["name"] == nm), 0)
 
 
-def _mint_badge(rank_idx: int, holder: str = "pc") -> str:
-    """Forge guild badge (credential item) of given rank and hand to holder.
-    Rank/owner live in flags tied to badge id (survive theft/transfer)."""
+def _mint_badge(
+    rank_idx: int,
+    holder: str = "pc",
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str:
+    """Forge guild badge (credential item) of given rank and hand to holder."""
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
     nm = GUILD_RANKS[rank_idx]["name"]
     iid = _put_item(
-        f"badge|{_wid()}|{holder}|{rank_idx}",
+        f"badge|{wid}|{holder}|{rank_idx}",
         f"Жетон гильдии ({nm})",
         "document",
         tier="fine",
         note="удостоверение приключенца",
         holder=holder,
+        ctx=mctx,
     )
-    _store().flag_set(_wid(), f"badge_rank|{iid}", str(rank_idx))
-    _store().flag_set(_wid(), f"badge_owner|{iid}", holder)
+    st.flag_set(wid, f"badge_rank|{iid}", str(rank_idx))
+    st.flag_set(wid, f"badge_owner|{iid}", holder)
     return iid
 
 
-def _pc_badge() -> tuple | None:
-    """(iid, rank_idx, owner) of badge in player inventory, or None. Rank — from flag (or from name)."""
-    for r in _store().inventory(_wid(), "pc"):
-        it = _store().get_item(r["item_id"])
+def _pc_badge(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> tuple | None:
+    """(iid, rank_idx, owner) of badge in player inventory, or None."""
+    _sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    for r in st.inventory(wid, "pc"):
+        it = st.get_item(r["item_id"])
         if it and it["kind"] == "document" and "Жетон гильдии" in it["name"]:
             iid = r["item_id"]
-            rf = _store().flag_get(_wid(), f"badge_rank|{iid}")
+            rf = st.flag_get(wid, f"badge_rank|{iid}")
             if rf is None:
                 nm = it["name"].split("(")[-1].rstrip(")")
                 rf = _rank_by_name(nm)
-            owner = _store().flag_get(_wid(), f"badge_owner|{iid}") or "pc"
+            owner = st.flag_get(wid, f"badge_owner|{iid}") or "pc"
             return iid, int(rf), owner
     return None
 
 
-def _guild_steward():
+def _guild_steward(*, session=None):
     """Guild steward — worker of its building (for checking lies about another's badge)."""
-    gb = _guild_bid()
-    people = _S.get("people") or {}
+    sess = _S if session is None else session
+    gb = _guild_bid(session=sess)
+    people = sess.get("people") or {}
     return next((p for pid, p in people.items() if p.work == gb), None)
 
 
-def _guild_closed() -> int:
-    return int(_store().flag_get(_wid(), "guild_closed|pc") or 0)
+def _guild_closed(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> int:
+    _sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    return int(st.flag_get(wid, "guild_closed|pc") or 0)
 
 
-def _guild_promote() -> str | None:
+def _guild_promote(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str | None:
     """Promotion by number of closed contracts: if grown — replace badge with higher rank."""
-    b = _pc_badge()
-    if not b or b[2] != "pc":  # no rank-up without your own badge
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    b = _pc_badge(ctx=mctx)
+    if not b or b[2] != "pc":
         return None
     iid, rank, _own = b
-    closed = _guild_closed()
+    closed = _guild_closed(ctx=mctx)
     nxt = rank + 1
     if nxt < len(GUILD_RANKS) and closed >= GUILD_RANKS[nxt]["need"]:
-        _store().inv_drop(_wid(), iid)  # old badge is confiscated
-        _mint_badge(nxt)
+        st.inv_drop(wid, iid)
+        _mint_badge(nxt, ctx=mctx)
         return f"Распорядитель вручает тебе жетон ({GUILD_RANKS[nxt]['name']}) — ранг повышен."
     return None
 
 
-def _guild_gate(job_cr: float) -> dict | None:
-    """Gate for board/sorties: badge in inventory, rank by degree, lie check for another's badge.
-    Returns {error, dice?} on rejection, else None (and for another's badge, {dice, stolen})."""
-    if _store().flag_get(_wid(), "guild_mark|pc"):
-        return {"error": f"на тебе чёрная метка гильдии — искупи вину ({PB['guild_mark_fine']} зм)"}
-    b = _pc_badge()
+def _guild_gate(
+    job_cr: float,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict | None:
+    """Gate for board/sorties: badge in inventory, rank by degree, lie check for another's badge."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    if st.flag_get(wid, "guild_mark|pc"):
+        return {
+            "error": f"на тебе чёрная метка гильдии — искупи вину ({cfg_pb['guild_mark_fine']} зм)"
+        }
+    b = _pc_badge(ctx=mctx)
     if not b:
         return {"error": "нужен жетон гильдии — вступи у доски"}
     iid, rank, owner = b
@@ -180,13 +249,12 @@ def _guild_gate(job_cr: float) -> dict | None:
             "error": f"не по чину: жетон «{GUILD_RANKS[rank]['name']}» "
             f"берёт заказы до CR {GUILD_RANKS[rank]['cr_max']:g}"
         }
-    if owner != "pc":  # someone else's badge — the steward checks
-        stew = _guild_steward()
+    if owner != "pc":
+        stew = _guild_steward(session=sess)
         wis = stew.state.config.abilities.get("wis", 10) if stew else 10
-        pr, pw = (
-            random.Random(f"lie|{iid}|{_gt()}").randint(1, 20),
-            random.Random(f"insight|{iid}|{_gt()}").randint(1, 20),
-        )
+        now_gt = sess["gt"] if explicit and "gt" in sess else _gt()
+        pr = random.Random(f"lie|{iid}|{now_gt}").randint(1, 20)
+        pw = random.Random(f"insight|{iid}|{now_gt}").randint(1, 20)
         me = pr + _PC_CAP.mod("cha")
         them = pw + (wis - 10) // 2
         dice = {
@@ -198,22 +266,23 @@ def _guild_gate(job_cr: float) -> dict | None:
             "ok": me >= them,
             "label": "Обман (Cha) против чутья распорядителя",
         }
-        if me < them:  # rumbled — badge seized, marked
-            _store().inv_drop(_wid(), iid)
-            _store().flag_set(_wid(), "guild_mark|pc", "1")
+        if me < them:
+            st.inv_drop(wid, iid)
+            st.flag_set(wid, "guild_mark|pc", "1")
             return {
                 "error": "Распорядитель прищуривается: «Это не твой жетон». Его изымают, "
                 "а тебе — чёрную метку.",
                 "dice": dice,
             }
-        return {"ok_stolen": True, "dice": dice}  # passed, but the credit isn't yours
+        return {"ok_stolen": True, "dice": dice}
     return None
 
 
-def _guild_bid() -> str | None:
+def _guild_bid(*, session=None) -> str | None:
     """Guild building: best match by data (type outweighs name — 'guild storage' is not guild)."""
+    sess = _S if session is None else session
     best, score = None, 0
-    for bid in sorted(set((_S.get("cr2b") or {}).values())):
+    for bid in sorted(set((sess.get("cr2b") or {}).values())):
         info = _binfo(bid)
         sc = (
             (2 if "гильд" in info["kind"].lower() else 0)
@@ -225,15 +294,23 @@ def _guild_bid() -> str | None:
     return best
 
 
-def _guild_board() -> list:
+def _guild_board(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
     """Guild board: contract for each uncleared lair. Reward per CR from guild purse."""
-    if not _store().flag_get(_wid(), "guild_purse"):
-        _store().purse_add(_wid(), "guild", PB["guild_float"])
-        _store().flag_set(_wid(), "guild_purse")
-    taken = {c.get("target") for c in _store().contracts(_wid(), "active")}
-    done = {c.get("target") for c in _store().contracts(_wid(), "done")}
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    if not st.flag_get(wid, "guild_purse"):
+        st.purse_add(wid, "guild", cfg_pb["guild_float"])
+        st.flag_set(wid, "guild_purse")
+    taken = {c.get("target") for c in st.contracts(wid, "active")}
+    done = {c.get("target") for c in st.contracts(wid, "done")}
     out = []
-    for l in _lairs():
+    for l in _lairs(ctx=mctx):
         if l["cleared"] or l["id"] in taken or l["id"] in done:
             continue
         out.append(
@@ -244,26 +321,34 @@ def _guild_board() -> list:
                 "foe": l["foe"],
                 "n": l["n"],
                 "cr": l["cr"],
-                "reward": max(3, round(l["cr"] * PB["guild_reward_per_cr"])),
+                "reward": max(3, round(l["cr"] * cfg_pb["guild_reward_per_cr"])),
             }
         )
     from aidnd.server.play.engine.incidents import incident_jobs
 
-    for j in incident_jobs():                         # city incidents — the same list
+    for j in incident_jobs():
         if j["lair"] not in taken:
             out.append(j)
     return out
 
 
-def _guild_status() -> dict:
+def _guild_status(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict:
     """Player rank (by badge in inventory), progress to next, mark."""
-    b = _pc_badge()
-    closed = _guild_closed()
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    b = _pc_badge(ctx=mctx)
+    closed = _guild_closed(ctx=mctx)
     if not b:
         return {
             "member": False,
             "closed": closed,
-            "marked": bool(_store().flag_get(_wid(), "guild_mark|pc")),
+            "marked": bool(st.flag_get(wid, "guild_mark|pc")),
         }
     _iid, rank, owner = b
     nxt = GUILD_RANKS[rank + 1] if rank + 1 < len(GUILD_RANKS) else None
@@ -276,30 +361,34 @@ def _guild_status() -> dict:
         "closed": closed,
         "next": (nxt["name"] if nxt else None),
         "next_need": (nxt["need"] if nxt else None),
-        "marked": bool(_store().flag_get(_wid(), "guild_mark|pc")),
+        "marked": bool(st.flag_get(wid, "guild_mark|pc")),
     }
 
 
 def _derived_amount(item: dict, target: str) -> int:
-    """Sum of an item's DERIVED effect (attack/defense) — only for graph items with an attribute
-    vector; legacy items (no attrs) return 0, so combat is unchanged for them."""
+    """Sum of an item's DERIVED effect (attack/defense) — only for graph items with attrs."""
     if not (item and item.get("attrs")):
         return 0
     from aidnd.items import derive_effects
+
     return sum(m["amount"] for m in derive_effects(item)["mods"] if m["target"] == target)
 
 
-_ELEM_EN = {"special:огонь": ("fire", "огонь"), "special:мороз": ("cold", "мороз"),
-            "special:кислота": ("acid", "кислота"), "special:разряд": ("lightning", "разряд"),
-            "special:взрыв": ("thunder", "взрыв")}          # item element mod → (resist-key, ru label)
+_ELEM_EN = {
+    "special:огонь": ("fire", "огонь"),
+    "special:мороз": ("cold", "мороз"),
+    "special:кислота": ("acid", "кислота"),
+    "special:разряд": ("lightning", "разряд"),
+    "special:взрыв": ("thunder", "взрыв"),
+}
 
 
 def _weapon_elements(item: dict) -> list:
-    """A weapon's derived elemental payloads → [{type(en for resist), amount, ru(label)}] for on-hit.
-    Legacy items (no attrs) → [] so combat is unchanged."""
+    """A weapon's derived elemental payloads → [{type(en for resist), amount, ru(label)}]."""
     if not (item and item.get("attrs")):
         return []
     from aidnd.items import derive_effects
+
     out = []
     for m in derive_effects(item)["mods"]:
         en = _ELEM_EN.get(m["target"])
@@ -308,19 +397,28 @@ def _weapon_elements(item: dict) -> list:
     return out
 
 
-def _pc_combatant():
-    rows = [
-        (r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), "pc")
-    ]
+def _pc_combatant(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+):
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    rows = [(r["item_id"], st.get_item(r["item_id"])) for r in st.inventory(wid, "pc")]
     weapons = [it for _i, it in rows if it and it["kind"] == "weapon"]
     weapon = max(weapons, key=lambda w: w["worth"], default=None)
-    if weapon and weapon.get("attrs"):                     # a crafted/graph blade: derived острота → damage
+    if weapon and weapon.get("attrs"):
         weapon = {**weapon, "bonus": _derived_amount(weapon, "attack")}
-    combatant = from_pc(_PC_CAP.abilities, _pc_hp(), PB["pc_max_hp"], weapon=weapon)
-    combatant.on_hit = _weapon_elements(weapon)           # flaming/frost blade → on-hit element damage
-    combatant.ac += max((_derived_amount(it, "defense")   # best single piece — no equip slot to stack by
-                         for _i, it in rows if it and it["kind"] == "armor"), default=0)
-    combatant.name = _pc_name()  # hero's name (from landing), not 'Wanderer'
+    hp = sess["pc_hp"] if explicit and sess.get("pc_hp") is not None else _pc_hp()
+    combatant = from_pc(_PC_CAP.abilities, hp, cfg_pb["pc_max_hp"], weapon=weapon)
+    combatant.on_hit = _weapon_elements(weapon)
+    combatant.ac += max(
+        (_derived_amount(it, "defense") for _i, it in rows if it and it["kind"] == "armor"),
+        default=0,
+    )
+    combatant.name = sess["pc_name"] if explicit and sess.get("pc_name") else _pc_name()
     return combatant
 
 
@@ -328,26 +426,28 @@ _TIER_QUALITY = {"poor": "crude", "modest": "plain", "comfortable": "fine", "wea
 
 
 def _npc_gear_bonus(name: str, quality: str, target: str) -> int:
-    """Resolve an NPC's persona-gear NAME to a derivation-graph node and read its derived attack/
-    defense (scaled by the persona tier's quality). 0 if the name doesn't resolve — dual-path."""
+    """Resolve an NPC's persona-gear NAME to a derivation-graph node and read derived bonus."""
     from aidnd.items.graph import node_item, node_lookup
+
     nid = node_lookup(name or "")
     return _derived_amount(node_item(nid, quality), target) if nid else 0
 
 
 def _npc_weapon(p) -> dict | None:
-    """NPC weapon for combat — from persona (name → node → derived острота; tier → quality dice)."""
+    """NPC weapon for combat — from persona."""
     w = ((p.persona or {}).get("gear") or {}).get("weapon")
     if not w:
         return None
     quality = _TIER_QUALITY.get(w.get("tier", "modest"), "plain")
-    return {"name": w.get("name", ""), "quality": quality,
-            "bonus": _npc_gear_bonus(w.get("name", ""), quality, "attack")}
+    return {
+        "name": w.get("name", ""),
+        "quality": quality,
+        "bonus": _npc_gear_bonus(w.get("name", ""), quality, "attack"),
+    }
 
 
 def _combatant_from_npc(pid, p):
-    """Combatant from NPC: durability from endurance/courage, weapon+armor from persona gear resolved
-    to graph nodes (derived attack→damage, best armor defense→AC). Dual-path: unresolved gear → 0."""
+    """Combatant from NPC: durability + weapon/armor from persona gear resolved to graph nodes."""
     c = from_npc(
         pid,
         p.name,
@@ -355,22 +455,43 @@ def _combatant_from_npc(pid, p):
         weapon=_npc_weapon(p),
     )
     gear = (p.persona or {}).get("gear") or {}
-    c.ac += max((_npc_gear_bonus((gear.get(slot) or {}).get("name", ""),
-                                 _TIER_QUALITY.get((gear.get(slot) or {}).get("tier", "modest"), "plain"),
-                                 "defense")
-                 for slot in ("armor", "garb")), default=0)      # best single armour piece → AC
+    c.ac += max(
+        (
+            _npc_gear_bonus(
+                (gear.get(slot) or {}).get("name", ""),
+                _TIER_QUALITY.get((gear.get(slot) or {}).get("tier", "modest"), "plain"),
+                "defense",
+            )
+            for slot in ("armor", "garb")
+        ),
+        default=0,
+    )
     return c
 
 
-def _contract_on_death(pid: str) -> str | None:
+def _contract_on_death(
+    pid: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> str | None:
     """dead-predicate: contracted enemy dead — current step closed."""
-    hit = _sift_maybe_close()  # villain down by ANY hand → a sift dead-disjunct may close now
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    hit = _sift_maybe_close(ctx=mctx) if explicit else _sift_maybe_close()
     if hit:
         return hit
-    for ct in _store().contracts(_wid(), "active"):
+    for ct in st.contracts(wid, "active"):
         cur = _ct_cur(ct)
         if cur.get("kind") == "dead" and cur.get("target") == pid:
-            return _ct_advance(ct, "Дело сделано — его больше нет.")
+            return (
+                _ct_advance(ct, "Дело сделано — его больше нет.", ctx=mctx)
+                if explicit
+                else _ct_advance(ct, "Дело сделано — его больше нет.")
+            )
     return None
 
 
@@ -383,16 +504,24 @@ _EPITAPHS = (
 )
 
 
-def _death(cause: str) -> dict:
-    """PERMADEATH: user's world erased entirely, session discarded. Next visit to
-    /play creates new city from scratch (new seed from monotonic counter)."""
-    days = max(0, (_gt() - _GT0) // 1440)
-    epitaph = _EPITAPHS[(_gt() // 137) % len(_EPITAPHS)]  # vary without Random state
-    wid = _wid()
-    if wid == 1:  # dev world: next one gets a new seed
-        _store().flag_set(0, "dev_seed", str(int(_store().flag_get(0, "dev_seed") or 1) + 1))
-    _store().destroy_world(wid)
-    _SESS.pop(wid, None)  # drop the world from memory (dev rebuilds from scratch)
+def _death(
+    cause: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict:
+    """PERMADEATH: user's world erased entirely, session discarded."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    now_gt = sess["gt"] if explicit and "gt" in sess else _gt()
+    days = max(0, (now_gt - _GT0) // 1440)
+    epitaph = _EPITAPHS[(now_gt // 137) % len(_EPITAPHS)]
+    if wid == 1:
+        st.flag_set(0, "dev_seed", str(int(st.flag_get(0, "dev_seed") or 1) + 1))
+    st.destroy_world(wid)
+    _SESS.pop(wid, None)
     return {
         "status": "lost",
         "narr": [cause],
@@ -400,59 +529,70 @@ def _death(cause: str) -> dict:
     }
 
 
-def _duel_wrapup(enc, cb) -> dict:
+def _duel_wrapup(
+    enc,
+    cb,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict:
     """Outcome of skirmish with person: death is real, world saw, goods go to victor."""
-    st = enc.status()
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    status = enc.status()
     pid = cb["npc"]
-    p = _S["people"].get(pid)
-    if st == "lost":  # hero fell in a duel — the world ended
-        return _death(f"{p.name if p else 'Противник'} валит тебя наземь. Ты не встаёшь.")
-    _gt_add(max(1, enc.round * PB["combat_round_s"] // 60))  # combat in seconds: round = 5s
+    p = sess["people"].get(pid)
+    if status == "lost":
+        return _death(f"{p.name if p else 'Противник'} валит тебя наземь. Ты не встаёшь.", ctx=mctx)
+    _gt_add(max(1, enc.round * cfg_pb["combat_round_s"] // 60))
     pc_u = enc.units.get("pc")
-    out = {"status": st, "narr": []}
+    out = {"status": status, "narr": []}
     if pc_u:
         _pc_hp(set_to=max(1, pc_u.hp))
-    if st == "won" and p:
-        _store().flag_set(_wid(), f"dead|{pid}")
-        for r in _store().inventory(_wid(), pid):  # corpse looted
-            _store().inv_move(_wid(), r["item_id"], "pc")
-        cnp = _store().purse_get(_wid(), pid)
+    if status == "won" and p:
+        st.flag_set(wid, f"dead|{pid}")
+        for r in st.inventory(wid, pid):
+            st.inv_move(wid, r["item_id"], "pc")
+        cnp = st.purse_get(wid, pid)
         if cnp:
-            _store().purse_add(_wid(), pid, -cnp)
-            _store().purse_add(_wid(), "pc", cnp)
-        wit = [w for w in _here(cb.get("loc"), _S["crof"]) if w != pid and w in _S["people"]]
-        if wit:  # МОЗГ Inc2: the crowd FEELS the kill through its worldview lens (split), not just remembers
+            st.purse_add(wid, pid, -cnp)
+            st.purse_add(wid, "pc", cnp)
+        wit = [w for w in _here(cb.get("loc"), sess["crof"]) if w != pid and w in sess["people"]]
+        if wit:
             from aidnd.mind.event import Event
             from aidnd.mind.project import project_and_apply
-            ev = Event(PLAYER, pid, 0.9, 0.7, 1.0, ["убийство", "насилие", "смерть"],
-                       zone=str(cb.get("loc")))
-            project_and_apply(ev, [_S["people"][w].state for w in wit], perceive=lambda w: 1.0)
+
+            ev = Event(
+                PLAYER, pid, 0.9, 0.7, 1.0, ["убийство", "насилие", "смерть"],
+                zone=str(cb.get("loc")),
+            )
+            project_and_apply(ev, [sess["people"][w].state for w in wit], perceive=lambda w: 1.0)
         for w in wit:
-            _S["people"][w].state.memory.add(
+            sess["people"][w].state.memory.add(
                 f"чужак УБИЛ {p.name} у меня на глазах", _mt(), 0.95, about=[PLAYER, pid]
             )
             _npc_save(w)
-        done = _contract_on_death(pid)
-        _S["crof"].pop(pid, None)
-        _S["people"].pop(pid, None)
+        done = _contract_on_death(pid, ctx=mctx) if explicit else _contract_on_death(pid)
+        sess["crof"].pop(pid, None)
+        sess["people"].pop(pid, None)
         _pc_remember(f"убил {p.name}", 0.95, about=[pid])
-        if wit:  # MURDER with witnesses — heavy wanted level
-            _wanted_add(PB["crime_murder"] + min(4, len(wit)), f"убил {p.name}")
+        if wit:
+            _wanted_add(cfg_pb["crime_murder"] + min(4, len(wit)), f"убил {p.name}")
         out["narr"].append(
             f"{p.name} мёртв. Его добро — твоё. Свидетелей: {len(wit)}."
             + (f" {done}" if done else "")
         )
-    elif st == "lost" and p:
-        take = _pc_coins() // PB["defeat_coin_cut"]
+    elif status == "lost" and p:
+        take = _pc_coins(ctx=mctx) // cfg_pb["defeat_coin_cut"]
         if take:
-            _store().purse_add(_wid(), "pc", -take)
-            _store().purse_add(_wid(), pid, take)
+            st.purse_add(wid, "pc", -take)
+            st.purse_add(wid, pid, take)
         rel = p.state.rel(PLAYER)
         rel["affinity"] = min(rel["affinity"], -0.6)
-        rel["anchored"] = True  # МОЗГ Inc1: strongest grudge in the game → SLOW carrier, not loose 2-day
-        # NB: this branch is currently unreachable — a duel loss returns via _death() (permadeath) at
-        # the `if st == "lost"` gate above, so `elif st == "lost"` never fires. Kept forward-compatible
-        # (pattern of 3bce9d6: direct-interaction rel writes anchor) pending the permadeath-branch triage.
+        rel["anchored"] = True
         p.state.memory.add(
             "чужак напал на меня — я его избил(а) и обобрал(а)", _mt(), 0.9, about=[PLAYER]
         )
@@ -468,109 +608,133 @@ def _duel_wrapup(enc, cb) -> dict:
         _npc_save(pid)
         out["narr"].append("Ты уходишь из драки. Позор переживёшь.")
     _pc_save()
-    _S["combat"] = None
+    sess["combat"] = None
     out["hp"] = _pc_hp()
-    out["coins"] = _pc_coins()
+    out["coins"] = _pc_coins(ctx=mctx)
     return out
 
 
-def _droom_wrapup(enc, cb) -> dict:
+def _droom_wrapup(
+    enc,
+    cb,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict:
     """Outcome of dungeon ROOM combat: no lair clear — only hp/time/modest loot."""
-    st_d = _S.get("dungeon") or {}
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    st_d = sess.get("dungeon") or {}
     lair = st_d.get("lair") or {}
     stt = enc.status()
     if stt == "lost":
-        return _death(f"Тьма смыкается в {st_d.get('d', {}).get('name', 'подземелье')}.")
-    _gt_add(max(1, enc.round * PB["combat_round_s"] // 60))
+        return _death(f"Тьма смыкается в {st_d.get('d', {}).get('name', 'подземелье')}.", ctx=mctx)
+    _gt_add(max(1, enc.round * cfg_pb["combat_round_s"] // 60))
     pc_u = enc.units.get("pc")
     if pc_u:
         _pc_hp(set_to=max(1, pc_u.hp))
     out = {"status": stt, "narr": [], "hp": _pc_hp()}
     if stt == "won":
-        coins = max(1, round(lair.get("cr", 1) * PB["loot_coin_per_cr"] * 0.3))
-        total = _store().purse_add(_wid(), "pc", coins)
+        coins = max(1, round(lair.get("cr", 1) * cfg_pb["loot_coin_per_cr"] * 0.3))
+        total = st.purse_add(wid, "pc", coins)
         out["narr"].append(f"Комната отбита. С тел — {coins} зм (кошель: {total}).")
-        out["coins"] = _pc_coins()
+        out["coins"] = _pc_coins(ctx=mctx)
         if st_d.get("inc") and cb["droom"] == st_d["d"]["goal"]:
             from aidnd.server.play.engine.incidents import incident_resolve
-            out["narr"] += incident_resolve(st_d["inc"], [])  # objective taken — city will pay
-            ct = next((c for c in _store().contracts(_wid(), "active")
-                       if c.get("target") == st_d["inc"]), None)
+
+            out["narr"] += incident_resolve(st_d["inc"], [])
+            ct = next(
+                (c for c in st.contracts(wid, "active") if c.get("target") == st_d["inc"]),
+                None,
+            )
             if ct:
-                _store().save_contract(_wid(), ct["id"], "done",
-                                       {k: v for k, v in ct.items()
-                                        if k not in ("id", "status")})
-            out["coins"] = _pc_coins()
+                st.save_contract(
+                    wid, ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
+                )
+            out["coins"] = _pc_coins(ctx=mctx)
     else:
         out["narr"].append("Ты пятишься из комнаты — они не преследуют дальше своих стен.")
     _pc_save()
-    _S["combat"] = None
+    sess["combat"] = None
     return out
 
 
-def _combat_wrapup(enc, cb) -> dict:
+def _combat_wrapup(
+    enc,
+    cb,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict:
     """Combat outcome: loot/rewards/hp/consequences. Single path for victory/flight/defeat."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
     if isinstance(cb, dict) and cb.get("npc"):
-        return _duel_wrapup(enc, cb)
+        return _duel_wrapup(enc, cb, ctx=mctx) if explicit else _duel_wrapup(enc, cb)
     if isinstance(cb, dict) and cb.get("droom") is not None:
-        st = _S.get("dungeon")
-        if st is not None and enc.status() == "won":
-            st["cleared"].add(cb["droom"])            # dungeon room cleared (boss — too)
-            for pid in (st.pop("fall_pending", {}) or {}).get(cb["droom"], []):
-                _store().flag_set(_wid(), f"dead|{pid}")  # city dweller-brigand fell FOR REAL
-                _contract_on_death(pid)
-                (_S.get("crof") or {}).pop(pid, None)
-                (_S.get("people") or {}).pop(pid, None)
-        if "lair" not in cb:                          # regular room combat — its own outcome
-            return _droom_wrapup(enc, cb)
+        dng = sess.get("dungeon")
+        if dng is not None and enc.status() == "won":
+            dng["cleared"].add(cb["droom"])
+            for pid in (dng.pop("fall_pending", {}) or {}).get(cb["droom"], []):
+                st.flag_set(wid, f"dead|{pid}")
+                _contract_on_death(pid, ctx=mctx) if explicit else _contract_on_death(pid)
+                (sess.get("crof") or {}).pop(pid, None)
+                (sess.get("people") or {}).pop(pid, None)
+        if "lair" not in cb:
+            return _droom_wrapup(enc, cb, ctx=mctx) if explicit else _droom_wrapup(enc, cb)
     l = cb["lair"] if isinstance(cb, dict) and "lair" in cb else cb
-    st = enc.status()
-    if st == "lost":  # hero fell in the lair — the world ended
-        return _death(f"Тьма смыкается в {l['name']}. Отсюда ты уже не выйдешь.")
-    _gt_add(max(1, enc.round * PB["combat_round_s"] // 60))  # combat in seconds: round = 5s
+    status = enc.status()
+    if status == "lost":
+        return _death(f"Тьма смыкается в {l['name']}. Отсюда ты уже не выйдешь.", ctx=mctx)
+    _gt_add(max(1, enc.round * cfg_pb["combat_round_s"] // 60))
     pc_u = enc.units.get("pc")
-    out = {"status": st, "narr": []}
+    out = {"status": status, "narr": []}
     if pc_u:
         _pc_hp(set_to=max(1, pc_u.hp))
-    if st == "won":
-        _store().flag_set(_wid(), f"cleared|{l['id']}")
-        coins = max(1, round(l["cr"] * PB["loot_coin_per_cr"]))
-        total = _store().purse_add(_wid(), "pc", coins)
+    if status == "won":
+        st.flag_set(wid, f"cleared|{l['id']}")
+        coins = max(1, round(l["cr"] * cfg_pb["loot_coin_per_cr"]))
+        total = st.purse_add(wid, "pc", coins)
         out["narr"].append(f"Логово зачищено. В остатках — {coins} зм (кошель: {total}).")
-        if random.Random(f"loot|{l['id']}").random() < PB["loot_item_chance"]:
-            it = _pool_draw(f"trophy|{l['id']}", tier="rare", holder="pc")  # rare+ trophy from the pool
+        if random.Random(f"loot|{l['id']}").random() < cfg_pb["loot_item_chance"]:
+            it = _pool_draw(f"trophy|{l['id']}", tier="rare", holder="pc", ctx=mctx)
             if it:
                 out["narr"].append(f"Среди костей — «{it['name']}»{_rar_tag(it)}.")
                 if it.get("rarity") != "unique":
-                    _pool_add_new(it)  # add to the world pool (spec §5; uniques never re-enter)
-        _merchant_restock(f"clearstock|{l['id']}")  # the clear-out revived the market — new goods
+                    _pool_add_new(it, ctx=mctx)
+        _merchant_restock(f"clearstock|{l['id']}", ctx=mctx)
         ct = next(
             (
                 c
-                for c in _store().contracts(_wid(), "active")
+                for c in st.contracts(wid, "active")
                 if c.get("kind") == "clear" and c.get("target") == l["id"]
             ),
             None,
         )
         if ct:
-            reward = min(ct["reward"], _store().purse_get(_wid(), "guild"))
-            _store().purse_add(_wid(), "guild", -reward)
-            total = _store().purse_add(_wid(), "pc", reward)
-            _store().save_contract(
-                _wid(), ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
+            reward = min(ct["reward"], st.purse_get(wid, "guild"))
+            st.purse_add(wid, "guild", -reward)
+            total = st.purse_add(wid, "pc", reward)
+            st.save_contract(
+                wid, ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
             )
             out["narr"].append(f"Заказ гильдии закрыт: +{reward} зм (кошель: {total}).")
-            b = _pc_badge()
-            if b and b[2] == "pc":  # credit counts only under your OWN badge
-                _store().flag_set(_wid(), "guild_closed|pc", str(_guild_closed() + 1))
-                up = _guild_promote()
+            b = _pc_badge(ctx=mctx)
+            if b and b[2] == "pc":
+                st.flag_set(wid, "guild_closed|pc", str(_guild_closed(ctx=mctx) + 1))
+                up = _guild_promote(ctx=mctx)
                 if up:
                     out["narr"].append(up)
         _pc_remember(f"зачистил {l['name']}", 0.7)
-    elif st == "lost":
-        cut = _pc_coins() // PB["defeat_coin_cut"]
+    elif status == "lost":
+        cut = _pc_coins(ctx=mctx) // cfg_pb["defeat_coin_cut"]
         if cut:
-            _store().purse_add(_wid(), "pc", -cut)
+            st.purse_add(wid, "pc", -cut)
         out["narr"].append(
             "Тьма. Ты очнулся у городских ворот — жив, но растрёпан"
             + (f" и легче на {cut} зм." if cut else ".")
@@ -580,9 +744,9 @@ def _combat_wrapup(enc, cb) -> dict:
         out["narr"].append("Ты уходишь из боя. Логово осталось за ними.")
         _pc_remember(f"отступил из {l['name']}", 0.5)
     _pc_save()
-    _S["combat"] = None
+    sess["combat"] = None
     out["hp"] = _pc_hp()
-    out["coins"] = _pc_coins()
+    out["coins"] = _pc_coins(ctx=mctx)
     return out
 
 
@@ -609,7 +773,7 @@ async def combat_act(request: Request):
     b = await request.json()
     cur = enc.current()
     err = None
-    if cur and cur.id == "pc" and cur.incapacitated():  # bound/asleep — hero's turn lost
+    if cur and cur.id == "pc" and cur.incapacitated():
         enc._log(f"{cur.name} {'связан' if cur.status.get('bound') else 'спит'} — ход потерян.")
         enc.end_turn()
     elif cur and cur.id == "pc":
@@ -637,8 +801,8 @@ async def combat_act(request: Request):
         if a in ("attack", "dodge", "flee"):
             enc.end_turn()
     guard = 0
-    while guard < 80:  # spin AI until player's turn; waves along the way
-        if enc.foes_cleared() and enc.next_wave():  # current wave cleared — next
+    while guard < 80:
+        if enc.foes_cleared() and enc.next_wave():
             continue
         if enc.status() != "active":
             break
@@ -655,56 +819,65 @@ async def combat_act(request: Request):
     return {"combat": enc.view(), "hp": _pc_hp(), "gt": _gt()}
 
 
-def _npc_delves() -> list:
-    """Morning sorties: pair of brave idle NPCs take top board contract and go to combat
-    (auto-resolved WITH SAME engine). World lives: board empties without player."""
-    people = _S.get("people") or {}
-    jobs = _guild_board()
-    if not jobs or random.Random(f"delve|{_gt() // 1440}").random() > PB["npc_delve_chance"]:
+def _npc_delves(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list:
+    """Morning sorties: pair of brave idle NPCs take top board contract and go to combat."""
+    explicit = _has_explicit(ctx, session, store, pb)
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    people = sess.get("people") or {}
+    jobs = _guild_board(ctx=mctx)
+    now_gt = sess["gt"] if explicit and "gt" in sess else _gt()
+    if not jobs or random.Random(f"delve|{now_gt // 1440}").random() > cfg_pb["npc_delve_chance"]:
         return []
-    day = _gt() // 1440
+    day = now_gt // 1440
     rng = random.Random(f"delveparty|{day}")
     brave = [
         (pid, p)
         for pid, p in sorted(people.items())
-        if not p.work and p.state.config.traits.get("bravery", 0) >= PB["npc_brave_min"]
+        if not p.work and p.state.config.traits.get("bravery", 0) >= cfg_pb["npc_brave_min"]
     ]
     if not brave:
         return []
-    # priority — to fighter roles (data), within group order is random; party 2-3
-    brave.sort(key=lambda pp: (0 if pp[1].role in PB["fighter_roles"] else 1, rng.random()))
+    brave.sort(key=lambda pp: (0 if pp[1].role in cfg_pb["fighter_roles"] else 1, rng.random()))
     duo = brave[: rng.randint(2, 3)]
-    lair_by_id = {x["id"]: x for x in _lairs()}
+    lair_by_id = {x["id"]: x for x in _lairs(ctx=mctx)}
     job = next((j for j in jobs if j.get("lair") in lair_by_id), None)
     if not job:
         return []
     l = lair_by_id[job["lair"]]
     party = [_combatant_from_npc(pid, p) for pid, p in duo]
     lseed = l["id"].split(":")[1]
-    wv = dungeon.waves(l["cr"] + 0.01, l["env"], seed=lseed, n=PB["dungeon_waves"])
+    wv = dungeon.waves(l["cr"] + 0.01, l["env"], seed=lseed, n=cfg_pb["dungeon_waves"])
     obs = dungeon.obstacles(12, 9, l["env"], seed=lseed)
     r = resolve(party, wv[0], seed=f"npcdelve|{day}", obstacles=obs, waves=wv[1:])
     fallen_ids = {u["id"] for u in r.get("fallen") or []}
     for fpid in fallen_ids:
-        _store().flag_set(_wid(), f"dead|{fpid}")
-        _contract_on_death(fpid)
-        (_S.get("crof") or {}).pop(fpid, None)
-        (_S.get("people") or {}).pop(fpid, None)
+        st.flag_set(wid, f"dead|{fpid}")
+        _contract_on_death(fpid, ctx=mctx) if explicit else _contract_on_death(fpid)
+        (sess.get("crof") or {}).pop(fpid, None)
+        (sess.get("people") or {}).pop(fpid, None)
     survivors = [(pid, p) for pid, p in duo if pid not in fallen_ids]
     names = " и ".join(p.name for _pid, p in duo)
     if r["status"] == "won":
-        _store().flag_set(_wid(), f"cleared|{l['id']}")
+        st.flag_set(wid, f"cleared|{l['id']}")
         from aidnd.server.play.engine import deeds as _deeds
+
         _deeds.record("guild", "clear", obj=l["name"], place=l["name"])
-        payout = min(int(job.get("reward") or 0), _store().purse_get(_wid(), "guild"))
+        payout = min(int(job.get("reward") or 0), st.purse_get(wid, "guild"))
         if payout > 0 and survivors:
-            _store().purse_add(_wid(), "guild", -payout)
+            st.purse_add(wid, "guild", -payout)
             share = max(1, payout // len(survivors))
         else:
             share = 0
         for pid, p in survivors:
             if share:
-                _store().purse_add(_wid(), pid, share)
+                st.purse_add(wid, pid, share)
             p.state.memory.add(
                 f"мы с напарником зачистили {l['name']} по заказу гильдии",
                 _mt(),

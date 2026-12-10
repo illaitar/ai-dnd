@@ -51,7 +51,7 @@ src/aidnd/
         convo · economy · incidents · geo · journal · worldsim · zones · open_hours
       handlers/     act(freeform, 169 facade) · travel · observe · inventory · trade · board · contracts ·
                     dungeon · magic · crime · dialogue · misc
-      mechanics/    combat · contracts · deals · haggle · items
+      mechanics/    context (MechanicsContext) · combat · contracts · deals · haggle · items
 bench/              harness · llmtap · snapshot · trace   (end-to-end bench, Increment 1 only — docs/bench.md)
 scripts/            peoplegen · depgen · furnish · backfill_centroids · bench …
 ```
@@ -68,8 +68,9 @@ scripts/            peoplegen · depgen · furnish · backfill_centroids · benc
    (`Intent`/`Verdict`/`Consequence`/`NpcDecision`/`SpellLaw`/`WildMagic`/`Persona`/`Contract`)
    with validation+clamping in `inference/schemas.py`, and typed `Session(MutableMapping)` behind
    `_S` in `session/state.py`.
-4. **`mechanics/` de-weld.** `combat/contracts/deals/items` still reach into `_S`/`PB`/`_store`
-   directly; target is to take `(session, store, PB)` as parameters so mechanics are session-agnostic.
+4. **`mechanics/` de-weld (DONE ✔):** `combat`, `contracts`, `deals`, and `items` accept explicit
+   `(session, store, pb)` or `ctx: MechanicsContext` (`mechanics/context.py`) so mechanics can run
+   session-agnostically, with default resolution keeping legacy callers/tests intact.
 5. **Attention economy (Pillar 2, [sound-attention.md](sound-attention.md))** — designed, no code;
    gets an `engine/attention/` home when built. Sound **Pillar 1 shipped** (`sound/` package).
 

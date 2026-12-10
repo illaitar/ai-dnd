@@ -16,6 +16,7 @@ run(host, port) -> None : Start the uvicorn web server on configured host/port.
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -29,8 +30,21 @@ from .routes_minddebug import router as _minddebug_router
 from .routes_npcdebug import router as _npcdebug_router
 from .routes_usage import router as _usage_router
 
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Create service tables on startup. DB unavailable → anonymous demo mode still works."""
+    try:
+        from .db import init_db
+        await init_db()
+    except Exception as exc:                       # noqa: BLE001
+        import logging
+        logging.getLogger("aidnd").warning("service DB unavailable (%s) — auth disabled", exc)
+    yield
+
+
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
-app = FastAPI(title="AI-DnD Engine")
+app = FastAPI(title="AI-DnD Engine", lifespan=_lifespan)
 
 
 # ── replay recorder: tap /api/play/* JSON responses, mirror the UI render into a per-session text
@@ -131,21 +145,13 @@ app.include_router(_minddebug_router)
 app.include_router(_play_router)
 
 
-@app.on_event("startup")
-async def _init_service_db() -> None:
-    """Create service tables. DB unavailable → anonymous demo mode still works."""
-    try:
-        from .db import init_db
-        await init_db()
-    except Exception as exc:                       # noqa: BLE001
-        import logging
-        logging.getLogger("aidnd").warning("service DB unavailable (%s) — auth disabled", exc)
-
-
 @app.middleware("http")
 async def _no_cache(request, call_next):
+    p = request.url.path
+    if p.startswith("/static/") and p.endswith(".html") and not os.environ.get("AIDND_OPEN_PLAY"):
+        return JSONResponse(status_code=403, content={"detail": "direct HTML access disabled"})
     resp = await call_next(request)
-    if request.url.path.startswith("/static") or request.url.path == "/":
+    if p.startswith("/static") or p == "/":
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -161,6 +167,7 @@ async def play_page(request: Request) -> HTMLResponse:
     """Game — only under session (full email-based authentication)."""
     from fastapi.responses import RedirectResponse
 
+    from . import db as _db
     from .auth import user_for_token
     from .db import SessionLocal
     token = request.cookies.get("aidnd_session", "")
@@ -169,8 +176,10 @@ async def play_page(request: Request) -> HTMLResponse:
         async with SessionLocal() as db:
             if token:
                 user = await user_for_token(db, token)
-    except Exception:                                      # noqa: BLE001 — DB down → demo mode
+    except Exception:                                      # noqa: BLE001
         db_ok = False
+    if not db_ok and (_db.DB_READY or os.environ.get("AIDND_DATABASE_URL")) and not os.environ.get("AIDND_OPEN_PLAY"):
+        return HTMLResponse("Сервис авторизации временно недоступен — повтори чуть позже.", status_code=503)
     if not user and db_ok and not os.environ.get("AIDND_OPEN_PLAY"):
         return RedirectResponse("/login?next=/play", status_code=303)
     with open(os.path.join(WEB_DIR, "play.html"), encoding="utf-8") as f:

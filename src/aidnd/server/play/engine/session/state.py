@@ -10,11 +10,38 @@ current_world_id() : World ID of current request (for log tagging) or None outsi
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
+import threading
 
 _SESS: dict = {}  # world_id → world session (in memory)
 _CUR = contextvars.ContextVar("play_sess", default=None)
 _UID = contextvars.ContextVar("play_uid", default=None)
+_WORLD_LOCKS: dict[int, threading.RLock] = {}
+_WORLD_LOCKS_GUARD = threading.Lock()
+_ASYNC_LOCKS: dict[tuple[int, int], asyncio.Lock] = {}
+
+
+def world_lock(wid: int | None = None) -> threading.RLock:
+    """Per-world re-entrant thread lock (guards cold-start assembly & non-HTTP callers)."""
+    key = _wid() if wid is None else int(wid)
+    with _WORLD_LOCKS_GUARD:
+        lk = _WORLD_LOCKS.get(key)
+        if lk is None:
+            lk = threading.RLock()
+            _WORLD_LOCKS[key] = lk
+        return lk
+
+
+def world_async_lock(wid: int) -> asyncio.Lock:
+    """Per-world asyncio lock scoped to the running event loop (serializes HTTP turns per user)."""
+    loop_id = id(asyncio.get_running_loop())
+    key = (loop_id, int(wid))
+    lk = _ASYNC_LOCKS.get(key)
+    if lk is None:
+        lk = asyncio.Lock()
+        _ASYNC_LOCKS[key] = lk
+    return lk
 
 
 def _fresh_sess(wid: int, seed: int) -> dict:

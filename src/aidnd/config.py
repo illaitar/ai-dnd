@@ -89,7 +89,6 @@ USE_NATIVE_TOOLS: bool = os.environ.get("AIDND_NATIVE_TOOLS", "0") == "1"
 #  World and determinism                                                        #
 # --------------------------------------------------------------------------- #
 WORLD_SEED: int = int(os.environ.get("AIDND_SEED", "1337"))
-SAVE_DIR: str = os.environ.get("AIDND_SAVE_DIR", os.path.expanduser("~/.aidnd/save"))
 
 # Narrative language (open solution §8). System prompts in English for
 # quality; output language to player is a separate config.

@@ -15,6 +15,7 @@ DbSession : Type alias (Annotated) for session dependency injection in route han
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -30,17 +31,25 @@ class Base(DeclarativeBase):
     pass
 
 
-# NullPool: fresh connection per operation. asyncpg connections are bound to event-loop;
-# without a pool, no cross-loop issues (HTTP+WS, tests). For our scale, overhead is minimal.
-engine = create_async_engine(config.DATABASE_URL, poolclass=NullPool)
+# In pytest / explicit AIDND_NULL_POOL=1 use NullPool (no cross-event-loop handles);
+# in prod use connection pooling with pre-ping so traffic bursts don't exhaust max_connections.
+_USE_NULL_POOL = bool(os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("AIDND_NULL_POOL") == "1")
+engine = (
+    create_async_engine(config.DATABASE_URL, poolclass=NullPool)
+    if _USE_NULL_POOL
+    else create_async_engine(config.DATABASE_URL, pool_size=10, max_overflow=20, pool_pre_ping=True)
+)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+DB_READY: bool = False
 
 
 async def init_db() -> None:
     """Create tables if they don't exist (idempotent)."""
+    global DB_READY
     from . import models  # noqa: F401 — registers tables in Base.metadata
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    DB_READY = True
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:

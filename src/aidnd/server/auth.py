@@ -108,15 +108,20 @@ async def verify_google_idtoken(id_token: str) -> dict:
 
 async def login_google(db: AsyncSession, id_token: str) -> tuple[User, str]:
     claims = await verify_google_idtoken(id_token)
-    sub, email = claims.get("sub"), (claims.get("email") or "").lower()
+    sub = claims.get("sub")
+    if not sub:
+        raise HTTPException(401, "недействительный Google-токен")
+    email = (claims.get("email") or "").lower()
+    email_verified = str(claims.get("email_verified", "")).lower() == "true"
     name = claims.get("name")
     user = (await db.execute(select(User).where(User.google_sub == sub))).scalar_one_or_none()
-    if not user and email:                               # attach to existing email account
+    if not user and email and email_verified:             # attach only when Google verified the email
         user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
         if user and not user.google_sub:
             user.google_sub = sub
     if not user:
-        user = User(email=email or f"{sub}@google.local", google_sub=sub, display_name=name)
+        user = User(email=(email if email and email_verified else f"{sub}@google.local"),
+                    google_sub=sub, display_name=name)
         db.add(user)
     await db.commit()
     await db.refresh(user)

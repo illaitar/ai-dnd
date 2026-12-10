@@ -18,7 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import secrets
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config
@@ -59,14 +59,19 @@ async def consume_request(db: AsyncSession, user_id: int) -> tuple[bool, User]:
 
 
 async def redeem(db: AsyncSession, user_id: int, code: str) -> tuple[bool, User]:
-    """Redeem code → unlimited. (ok, updated user). ok=False — code invalid/already used."""
+    """Redeem code → unlimited atomically (prevents TOCTOU double-redeem)."""
+    clean = (code or "").strip()
     user = await _get(db, user_id)
-    row = (await db.execute(
-        select(UnlockCode).where(UnlockCode.code == (code or "").strip()))).scalar_one_or_none()
-    if row is None or row.redeemed_by is not None:
+    if not clean:
         return False, user
-    row.redeemed_by = user.id
-    row.redeemed_at = dt.datetime.now(dt.UTC)
+    res = await db.execute(
+        update(UnlockCode)
+        .where(UnlockCode.code == clean, UnlockCode.redeemed_by.is_(None))
+        .values(redeemed_by=user.id, redeemed_at=dt.datetime.now(dt.UTC))
+    )
+    if res.rowcount != 1:
+        await db.rollback()
+        return False, user
     user.unlimited = True
     await db.commit()
     return True, user

@@ -342,13 +342,31 @@ _PORT_DIR = os.path.join(
 )  # repo-root data/portraits — the same dir app.py mounts at /portraits
 
 
+_EMO_PORTRAIT_FALLBACK = {
+    "отвращение": "раздражённое",
+    "гнев": "раздражённое",
+    "злость": "раздражённое",
+    "страх": "настороженное",
+    "испуг": "настороженное",
+    "тревога": "настороженное",
+    "печаль": "настороженное",
+    "радость": "тёплое",
+}
+
+
 def _portrait_url(p, emo: str | None = None) -> str | None:
     """Portrait URL for NPC by emotion (static /portraits). None if file not on disk —
     so prod without uploaded images returns initials, not broken links (persona lives in DB)."""
     ports = getattr(p, "portraits", None) or {}
     if not ports:
         return None
-    key = emo if emo in ports else "спокойное" if "спокойное" in ports else next(iter(ports))
+    fb = _EMO_PORTRAIT_FALLBACK.get(emo or "")
+    key = (
+        emo if emo in ports
+        else fb if fb in ports
+        else "спокойное" if "спокойное" in ports
+        else next(iter(ports))
+    )
     rel = ports[key]
     return "/portraits/" + rel if os.path.exists(os.path.join(_PORT_DIR, rel)) else None
 
@@ -466,13 +484,14 @@ def _witness_crime(people, crof, loc, npc, what: str, weight: int = 2) -> int:
     # U1: the victim rides the SAME fan-out — target=npc hits project_event's victim branch; affect
     # (grudge + anger/fear) is owned there now, no hand-write. Bystanders still only remember.
     _crime_affect(people, [npc] + wit, npc, what, loc)
+    wit_what = what.replace(" мне ", " ").replace(" мой ", " чужой ")
     for w in wit:
         people[w].state.memory.add(
-            f"видел(а): чужак {what} ({p.name})", _mt(), 0.6, about=[PLAYER, npc]
+            f"видел(а), как чужак {wit_what} (жертва — {p.name})", _mt(), 0.6, about=[PLAYER, npc]
         )
         _npc_save(w)
     _npc_save(npc)
-    _wanted_add(weight + min(3, len(wit)), what)  # victim + witnesses → wanted
+    _wanted_add(weight + min(3, len(wit)), wit_what)  # victim + witnesses → wanted
     from .pc.luck import _pc_karma_add  # lazy: luck→session only, avoid an import cycle
     _pc_karma_add(-PB["karma_crime"])  # a crime stains your luck
     return len(wit)

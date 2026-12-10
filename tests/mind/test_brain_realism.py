@@ -206,3 +206,29 @@ def test_heard_from_creates_converse_goal_and_desperation_enables_acquire():
     gs = propose_goals(st, w, perceive(st, w))
     assert any(g.kind == "converse" and g.target == "pc" for g in gs)
     assert any(g.kind == "acquire" and g.target == "pc" for g in gs)
+
+
+def test_apply_actions_use_item_and_child_alcohol_guard():
+    from aidnd.mind.llm_agent import apply_actions
+
+    w = World()
+    w.ground["зал"] = [
+        Item("Трубка из корня", 0.2, satisfies="comfort"),
+        Item("Кружка эля", 0.2, satisfies="hunger"),
+    ]
+    adult = NpcState.from_config(NpcConfig(id="a", role="горожанин"))
+    child = NpcState.from_config(NpcConfig(id="c", role="дитя"))
+    adult.needs["comfort"] = 0.8
+    child.needs["hunger"] = 0.8
+    w.add(Body("a", "зал"))
+    w.add(Body("c", "зал"))
+
+    log_adult = apply_actions([{"tool": "use", "item": "Трубка из корня"}], adult, w, clock=1)
+    assert any("Трубка" in e for e in log_adult)
+    assert adult.needs["comfort"] < 0.5
+
+    log_child = apply_actions([{"tool": "use", "item": "Кружка эля"}], child, w, clock=1)
+    assert log_child == ["use✗"]
+    assert child.needs["hunger"] == 0.8
+    prompt_child = build_prompt(child, w, perceive(child, w), {})
+    assert "Кружка эля" not in prompt_child

@@ -22,6 +22,10 @@ from .value import _proxemics, idle_floor, utility
 
 _ALCOHOL_HINTS = ("эль", "эля", "пив", "вин", "браг", "ром", "водк", "медовух", "самогон")
 
+
+def _is_alcohol(item) -> bool:
+    return any(h in (getattr(item, "name", "") or "").lower() for h in _ALCOHOL_HINTS)
+
 SAY_ACTS = ("chat", "threat", "flatter", "ask", "counter", "accept")
 
 
@@ -61,12 +65,12 @@ def enumerate_actions(state, world, percept) -> list:
             acts.append(Action("give", target=b.id, item=it))
     is_child = getattr(state.config, "role", "") == "дитя"
     for it in me.carrying:
-        if is_child and any(h in (it.name or "").lower() for h in _ALCOHOL_HINTS):
+        if is_child and _is_alcohol(it):
             continue
         acts.append(Action("use", item=it))
     for it in world.ground.get(me.place, []):
         acts.append(Action("take", item=it))
-        if is_child and any(h in (it.name or "").lower() for h in _ALCOHOL_HINTS):
+        if is_child and _is_alcohol(it):
             continue
         acts.append(Action("use", item=it))
     return acts

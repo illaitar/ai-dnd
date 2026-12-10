@@ -55,6 +55,7 @@ class Encounter:
         self.log: list[str] = []
         self.moved: int = 0                                # cells spent in current turn
         self.acted: bool = False
+        self._dodged_this_turn: bool = False
         self._log(f"Инициатива: {', '.join(self.units[i].name for i in self.order)}.")
 
     def foes_cleared(self) -> bool:
@@ -125,6 +126,8 @@ class Encounter:
             return None
         while self.units[self.order[self.ti % len(self.order)]].down():
             self.ti += 1
+            if self.ti % len(self.order) == 0:
+                self.round += 1
         return self.units[self.order[self.ti % len(self.order)]]
 
     def status(self) -> str:
@@ -135,20 +138,23 @@ class Encounter:
         if party and not foes:
             return "won"
         if foes and not party:
+            if any(u.side == "party" and u.fled for u in self.units.values()):
+                return "fled"
             return "lost"
         return "draw"
 
     def end_turn(self) -> None:
         c = self.current()
         if c:
-            c.dodging = False if self.acted or self.moved else c.dodging
+            if not self._dodged_this_turn and (self.acted or self.moved):
+                c.dodging = False
             for k in list(c.status):                       # statuses fade at end of OWN turn
                 if c.status[k] > 0:
                     c.status[k] -= 1
                 if c.status[k] <= 0:
                     del c.status[k]
         self.ti += 1
-        self.moved, self.acted = 0, False
+        self.moved, self.acted, self._dodged_this_turn = 0, False, False
         if self.ti % len(self.order) == 0:
             self.round += 1
 
@@ -189,6 +195,7 @@ class Encounter:
         dmg = roll_dice(c.dmg_dice, self.rng) + c.dmg_bonus
         if roll == 20:
             dmg += roll_dice(c.dmg_dice, self.rng)
+        dmg = max(0, dmg)
         if c.dmg_type in t.immune:
             dmg = 0
         elif c.dmg_type in t.resist:
@@ -218,7 +225,7 @@ class Encounter:
     def act_dodge(self, c: Combatant) -> str | None:
         if self.acted:
             return "действие уже потрачено"
-        self.acted, c.dodging = True, True
+        self.acted, c.dodging, self._dodged_this_turn = True, True, True
         self._log(f"{c.name} уходит в глухую защиту.")
         return None
 

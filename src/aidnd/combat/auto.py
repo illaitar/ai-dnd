@@ -14,7 +14,7 @@ from .engine import Encounter
 def resolve(party: list, foes: list, seed: str, obstacles=None, waves=None) -> dict:
     enc = Encounter(party, foes, seed, obstacles=obstacles, waves=waves)
     guard = 0
-    while enc.status() == "active" and guard < 600:
+    while (enc.status() == "active" or (enc.foes_cleared() and enc.pending_waves)) and guard < 600:
         if enc.foes_cleared() and enc.next_wave():         # current wave cleared — next one
             continue
         c = enc.current()

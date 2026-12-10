@@ -4,8 +4,8 @@ How an entity **hears** its surroundings and how what it hears **competes for it
 tick**. Two coupled pillars — *audibility* (what reaches you, at what fidelity) and the *attention
 economy* (what you do about it). Extends [mind.md](mind.md) (utility core) and
 [npc-brain.md](npc-brain.md) (perception/appraisal, which shipped Subsystem 1); the attention
-economy sketched there is fully specified here. **Pillar 1 (sound & audibility) is on prod**
-(commits 92f3b53..71f32e6); **Pillar 2 (attention economy) is designed, not yet built.**
+economy sketched there is fully specified here. **Pillar 1 (sound & audibility) and Pillar 2 (attention economy) are on prod**
+(`engine/sound/` + `engine/attention/`).
 
 ## Guiding principle: one entity, hearing is symmetric
 
@@ -199,14 +199,15 @@ known colleague by name. Belongs to the Pillar-2 attention economy when that lan
 3. **Ambient → narrator context.** Collect audible ambient per location; feed the narrator prompt so
    the fireplace/forge surface in prose.
 
-**Pillar 2 — attention economy**
-4. **`salience()` + per-tick event set.** Speech / arrival / loud-oneoff / ambient events, scored
-   per listener (audibility × base × relevance × novelty) with per-event novelty decay. Pure +
-   tested; computed and exposed, no decision change yet.
-5. **Reactions as candidate actions.** `notice`/`address`/`approach`/`investigate` enter
-   `propose_goals` with utility = salience; NPCs react via the utility arbiter.
-6. **Derived "keep working" duty.** On-shift entities get a real duty candidate — fixes the tavern
-   mob. *Playtest milestone.*
+**Pillar 2 — attention economy — ✔ on prod (`engine/attention/`).**
+4. **`salience()` + per-tick event set (✔).** `SceneEvent` / `EventLedger` + `salience()`
+   (`base × audibility_tier × relevance × novelty`) with per-event exponential novelty decay.
+5. **Reactions as candidate actions + symmetric NPC overheard memory (✔).** `reaction_goals()`
+   feed `propose_goals` via `state._attn_goals`; bystanders record tier-weighted overheard lines
+   via Pillar 1's `overheard_line()`; `_dm_snapshot` upgraded to the 3-tier spatial model.
+6. **Derived "keep working" duty (✔).** `duty_goal()` gives on-shift entities a derived duty
+   candidate competing in `mind.value._u_need` — low-salience arrivals lose to duty while drawn
+   steel / loud shouts still interrupt.
 
 Related: [mind.md](mind.md) (utility core, primitives) · [npc-brain.md](npc-brain.md)
 (perception/appraisal, attention sketch) · [locations.md](locations.md) (zones, `_dm_snapshot`,

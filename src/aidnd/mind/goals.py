@@ -71,6 +71,7 @@ def propose_goals(state, world, percept) -> list:
     """Complete set of goal candidates for this tick. Does not 'choose' anything — utility does the choosing."""
     me = percept.me
     goals = list(getattr(state, "extra_goals", []))      # scenarios may inject trade/affiliate/inform
+    goals += list(getattr(state, "_attn_goals", ()))     # Pillar 2 attention reactions + derived duty
     goals += _agenda_goals(state)                        # long-term goals (planner)
     goals += standing_needs(state)
 

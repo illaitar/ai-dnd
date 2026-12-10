@@ -393,6 +393,8 @@ def _u_need(a, g, state, world, percept, me) -> float:
     if src is not None and a.kind == "move":
         return gamma(state) * pay * proximity(world.dist(a.to, src)) - _eff(a) - _risk(a, world, state)
     if src is not None and a.kind == "wait" and me.place == src:
+        if g.meta.get("duty"):
+            return pay * 0.85                               # on-shift duty holds worker at station
         return gamma(state) * pay * 0.5
     return -_eff(a)
 

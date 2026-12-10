@@ -19,6 +19,14 @@ from aidnd.mind import advance_agendas
 from aidnd.mind import perceive as mind_perceive
 from aidnd.mind.llm_agent import apply_actions
 from aidnd.mind.tick import _decay_emotion, _decay_needs
+from aidnd.server.play.engine.attention import (
+    audibility_weight,
+    collect_tick_events,
+    duty_goal,
+    rank_events,
+    reaction_goals,
+    record_npc_overheard,
+)
 from aidnd.server.play.engine.convo import (
     conv_block,
     conv_debt_to,
@@ -182,8 +190,25 @@ def _build_tick_ctx(order: list, people: dict, w, lv: dict, deeds_mod) -> tuple[
     return ctx, zones_l, zmap
 
 
+def _listener_zone(pid: str, w, lv: dict, zones_l: list | None) -> dict:
+    """Resolve a listener's zone dict (with centroid when available) for Pillar 1/2 scoring."""
+    zl = zones_l or []
+    zn_by_id = {z["id"]: z for z in zl if z.get("id")}
+    zn_by_place = {z["name"]: z for z in zl if z.get("name")}
+    zid = (lv.get("zonemap") or {}).get(pid)
+    if zid in zn_by_id:
+        return zn_by_id[zid]
+    if pid in w.bodies:
+        pl = w.bodies[pid].place
+        if pl in zn_by_place:
+            return zn_by_place[pl]
+        return {"id": pl, "name": pl}
+    return zl[0] if zl else {"id": lv.get("place", "room"), "name": lv.get("place", "room")}
+
+
 def _score_impulses(order: list, w, lv: dict, inz, salient, pc_heard: dict,
-                    oaths_due: set, fore_impulse: set) -> tuple[dict, dict, set]:
+                    oaths_due: set, fore_impulse: set,
+                    attn_events: list | None = None, zones_l: list | None = None) -> tuple[dict, dict, set]:
     """Compute per-NPC impulse & reason, accrue familiarity, and select greet opportunities."""
     impulses: dict = {}
     greeted = lv.setdefault("greeted", set())
@@ -217,6 +242,18 @@ def _score_impulses(order: list, w, lv: dict, inz, salient, pc_heard: dict,
         ph = _pc_said_impulse(pc_heard.get(pid, ""))
         if ph > imp:
             imp, why = ph, "услышал чужака"
+        if attn_events:
+            lz = _listener_zone(pid, w, lv, zones_l)
+            top_ev = rank_events(
+                attn_events, st, lz, w,
+                clock=lv["clock"],
+                is_on_shift=bool(getattr(st, "on_shift", 0.0) > 0.0),
+                limit=1,
+            )
+            if top_ev:
+                attn_imp = top_ev[0][1] * 2.2
+                if attn_imp > imp:
+                    imp, why = attn_imp, f"внимание:{top_ev[0][0].kind}"
         soc = st.config.traits.get("sociability", 0.5)
         copresent = ([PLAYER] if pc_here else []) + [q for q in order if q != pid]
         for other in copresent:
@@ -233,7 +270,8 @@ def _score_impulses(order: list, w, lv: dict, inz, salient, pc_heard: dict,
     return impulses, greet_target, greeted
 
 
-def _run_decision_waves(actors: list, w, lv: dict, ctx: dict, mgr, pc_heard: dict) -> dict:
+def _run_decision_waves(actors: list, w, lv: dict, ctx: dict, mgr, pc_heard: dict,
+                        attn_events: list | None = None, zones_l: list | None = None) -> dict:
     """Execute 3 anti-chorus LLM waves so later actors see earlier claims."""
     wmod = _w()
 
@@ -246,6 +284,20 @@ def _run_decision_waves(actors: list, w, lv: dict, ctx: dict, mgr, pc_heard: dic
         _decay_emotion(st)
         advance_agendas(st, w)
         st._heard_from = PLAYER if pid in pc_heard else None
+        extra_attn = []
+        if attn_events:
+            lz = _listener_zone(pid, w, lv, zones_l)
+            ranked_ev = rank_events(
+                attn_events, st, lz, w,
+                clock=lv["clock"],
+                is_on_shift=bool(getattr(st, "on_shift", 0.0) > 0.0),
+            )
+            extra_attn.extend(reaction_goals(ranked_ev, st, w))
+        place_now = w.bodies[pid].place if pid in w.bodies else lv.get("place")
+        dg = duty_goal(st, place=place_now)
+        if dg is not None:
+            extra_attn.append(dg)
+        st._attn_goals = extra_attn
         try:
             for _attempt in range(2):
                 try:
@@ -259,6 +311,7 @@ def _run_decision_waves(actors: list, w, lv: dict, ctx: dict, mgr, pc_heard: dic
                         return pid, None
         finally:
             st._heard_from = None
+            st._attn_goals = ()
         return pid, None
 
     def _claim(pid, d) -> str:
@@ -460,6 +513,20 @@ def _apply_actor_turn(pid: str, d: dict, order: list, people: dict, w, lv: dict,
                     w.npc_minds[tid].memory.add(
                         f"ко мне обратился {who}: «{txt[:80]}» — стоит ответить",
                         lv["clock"], 0.55, about=[pid])
+                # Symmetric NPC overheard memory (Pillar 1/2): co-present bystanders hear the
+                # same spatial audibility tier & cutout as the player, recorded at low weight.
+                sp_zone = zn_by_place.get(sp_place, {"id": sp_place})
+                sp_name = lv["names"].get(pid, who)
+                for oid in order:
+                    if oid in (pid, tid) or oid not in w.npc_minds:
+                        continue
+                    oz = _listener_zone(oid, w, lv, zones_l)
+                    o_tier, _ = audibility_weight(oz, sp_zone, PB["sound_voice"])
+                    if o_tier in ("L1", "L2"):
+                        record_npc_overheard(
+                            pid, oid, w.npc_minds[oid], sp_name, txt, o_tier,
+                            clock=lv["clock"], place=sp_place,
+                        )
 
     for a in d.get("actions") or []:
         if isinstance(a, dict) and a.get("tool") == "promise" and a.get("to"):
@@ -543,8 +610,12 @@ def _live_tick(people) -> tuple:
     for _gpid, _gln in _fore.open_lines(order).items():
         fore.setdefault(_gpid, _gln)
 
+    attn_events = collect_tick_events(
+        lv, w, zones_l, lv["clock"], salient=salient, pc_said=pc_said,
+    )
     impulses, greet_target, greeted = _score_impulses(
-        order, w, lv, inz, salient, pc_heard, oaths_due, fore_impulse
+        order, w, lv, inz, salient, pc_heard, oaths_due, fore_impulse,
+        attn_events=attn_events, zones_l=zones_l,
     )
     ranked_imp = sorted(order, key=lambda p: -impulses[p][0])
     actors = _select_actors(ranked_imp, impulses, lv)
@@ -567,7 +638,9 @@ def _live_tick(people) -> tuple:
     ctx["market"] = _market_view(order, people, lv)
     ctx["pc_said"] = {pid: pc_said for pid in pc_heard} if pc_said else {}
 
-    decisions = _run_decision_waves(actors, w, lv, ctx, mgr, pc_heard)
+    decisions = _run_decision_waves(
+        actors, w, lv, ctx, mgr, pc_heard, attn_events=attn_events, zones_l=zones_l,
+    )
     for _gp, _nc in greet_target.items():
         _gd = decisions.get(_gp)
         if _gd is not None and _greeted_toward(_gd, _nc, w):

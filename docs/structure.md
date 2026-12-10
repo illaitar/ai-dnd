@@ -41,6 +41,7 @@ src/aidnd/
         scene/      view (_scene_dict) · vision (look / fog / _watch_check)
         narrator/   voice (_voice · DM) · snapshot (_dm_snapshot) · lookup (_world_lookup) · scene_digest
         sound/      audibility · fidelity (cutout) · ambient  (Pillar 1, docs/sound-attention.md)
+        attention/  events (SceneEvent · EventLedger · novelty) · salience · reactions (duty · overheard)  (Pillar 2)
         action/     arbiter (PRIMITIVES · resolve · context assembler) · attempt (_attempt · _run_plan) ·
                     verbs/ (move · take · items · social · combat)
         loop/       tick (_world_tick) · routine (Ring B) · live/ (build · conductor · gossip · trade · helpers)
@@ -71,8 +72,10 @@ scripts/            peoplegen · depgen · furnish · backfill_centroids · benc
 4. **`mechanics/` de-weld (DONE ✔):** `combat`, `contracts`, `deals`, and `items` accept explicit
    `(session, store, pb)` or `ctx: MechanicsContext` (`mechanics/context.py`) so mechanics can run
    session-agnostically, with default resolution keeping legacy callers/tests intact.
-5. **Attention economy (Pillar 2, [sound-attention.md](sound-attention.md))** — designed, no code;
-   gets an `engine/attention/` home when built. Sound **Pillar 1 shipped** (`sound/` package).
+5. **Attention economy (Pillar 2, [sound-attention.md](sound-attention.md)) (DONE ✔):**
+   `engine/attention/` (`events`, `salience`, `reactions`) wired into `mind/goals.py`,
+   `mind/value.py`, `loop/live/conductor.py` (salience scoring, candidate reaction goals,
+   derived on-shift duty, symmetric NPC overheard memory), and 3-tier `_dm_snapshot`.
 
 ## Migration order (each = one green increment → deploy)
 

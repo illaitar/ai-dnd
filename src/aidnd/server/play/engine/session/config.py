@@ -127,6 +127,29 @@ PB = {
     "sound_mem_l2": 0.12,
     "sound_mem_l3": 0.06,
     "sound_murmur_k": 0.5,     # crowd-murmur loudness = occupancy_frac × zone.noise × this
+    # ATTENTION ECONOMY (Pillar 2, docs/sound-attention.md): salience = base × tier × relevance × novelty
+    "attn_base_steel": 1.00,      # drawn weapon / violence / assault
+    "attn_base_shout": 0.85,      # loud shout / disruptive act
+    "attn_base_speech": 0.42,     # ordinary speech / conversation line
+    "attn_base_arrival": 0.38,    # someone enters the scene
+    "attn_base_ambient": 0.16,    # notable ambient sound
+    "attn_tier_l1": 1.0,          # L1 (near/verbatim) salience weight
+    "attn_tier_l2": 0.5,          # L2 (mid/cutout) salience weight
+    "attn_tier_l3": 0.2,          # L3 (far/presence) salience weight
+    "attn_rel_self_name": 0.9,    # boost when observer's name/surname is spoken
+    "attn_rel_self_group": 0.4,   # boost when observer's faction/race is spoken
+    "attn_rel_duty": 0.45,        # boost for customer speech/arrival when observer is on shift
+    "attn_rel_mark": 0.35,        # boost for wealthy target when observer is predatory
+    "attn_rel_impression_k": 0.5, # |impression.valence| boost (love/loathe > stranger)
+    "attn_novelty_decay": 0.55,   # per-tick exponential novelty decay
+    "attn_novelty_floor": 0.08,   # prune stale events once novelty drops below this
+    "attn_min_salience": 0.15,    # minimum salience to propose a reaction goal
+    "attn_react_notice_k": 0.65,
+    "attn_react_address_k": 1.00,
+    "attn_react_approach_k": 0.85,
+    "attn_react_investigate_k": 0.90,
+    "attn_duty_base": 0.42,       # derived "keep working" duty utility base for on-shift workers
+    "attn_duty_purpose_k": 0.55,  # purpose-need contribution to derived duty utility
     # LEISURE (tavern playtest): a leisure venue lifts converse toward ACQUAINTANCES only (aff>0),
     # so regulars talk instead of idly eating; strangers get no lift. Set on present states in _live_build.
     "leisure_social_lift": 3.0,

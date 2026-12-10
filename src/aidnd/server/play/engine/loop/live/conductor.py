@@ -514,19 +514,28 @@ def _apply_actor_turn(pid: str, d: dict, order: list, people: dict, w, lv: dict,
                         f"ко мне обратился {who}: «{txt[:80]}» — стоит ответить",
                         lv["clock"], 0.55, about=[pid])
                 # Symmetric NPC overheard memory (Pillar 1/2): co-present bystanders hear the
-                # same spatial audibility tier & cutout as the player, recorded at low weight.
+                # same spatial audibility tier & cutout as the player; write at L1 (adjacent)
+                # or L2 when self-referenced, capped per listener per tick to avoid memory spam.
+                from aidnd.server.play.engine.attention.salience import _self_reference_boost
+
                 sp_zone = zn_by_place.get(sp_place, {"id": sp_place})
                 sp_name = lv["names"].get(pid, who)
+                oh_counts = lv.setdefault("_oh_tick", {})
                 for oid in order:
                     if oid in (pid, tid) or oid not in w.npc_minds:
                         continue
+                    if oh_counts.get(oid, 0) >= 2:
+                        continue
                     oz = _listener_zone(oid, w, lv, zones_l)
                     o_tier, _ = audibility_weight(oz, sp_zone, PB["sound_voice"])
-                    if o_tier in ("L1", "L2"):
-                        record_npc_overheard(
+                    if o_tier == "L1" or (
+                        o_tier == "L2" and _self_reference_boost(txt, w.npc_minds[oid], PB) > 0
+                    ):
+                        if record_npc_overheard(
                             pid, oid, w.npc_minds[oid], sp_name, txt, o_tier,
                             clock=lv["clock"], place=sp_place,
-                        )
+                        ):
+                            oh_counts[oid] = oh_counts.get(oid, 0) + 1
 
     for a in d.get("actions") or []:
         if isinstance(a, dict) and a.get("tool") == "promise" and a.get("to"):
@@ -670,6 +679,7 @@ def _live_tick(people) -> tuple:
         return True
 
     used_items: set = set()
+    lv["_oh_tick"] = {}
     for pid in actors:
         d = decisions[pid]
         if d is None:

@@ -70,3 +70,22 @@ def test_use_endpoint_heals_a_real_crafted_draught(world):
     assert res.get("consumed") is True
     assert res["hp"] > 8                                      # HP actually rose
     assert any("здоровья" in f for f in res["effects"])       # and the endpoint reported the heal
+
+
+def test_healing_draught_and_mana_extract_actually_work(world):
+    """Regression: common loot_pool / herbalist 'целебный отвар' and 'экстракт маны' must heal/restore mana."""
+    from aidnd.server.play.engine.core import _mana, _mana_spend, _pc_hp
+    from aidnd.server.play.mechanics.items import _apply_consumable, _put_graph_item
+
+    _pc_hp(set_to=8)
+    iid_h = _put_graph_item("целебный отвар", "plain")
+    fx_h = _apply_consumable(persist._store().get_item(iid_h))
+    assert _pc_hp() == 13
+    assert fx_h == ["+5 здоровья"]
+
+    _mana_spend(6.0)
+    m0 = _mana()
+    iid_m = _put_graph_item("экстракт маны", "plain")
+    fx_m = _apply_consumable(persist._store().get_item(iid_m))
+    assert _mana() > m0
+    assert any("маны" in f for f in fx_m)

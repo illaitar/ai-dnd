@@ -61,10 +61,13 @@ def _dng() -> dict | None:
 
 
 def build_dungeon(l: dict) -> dict:
-    """Lair dungeon: skeleton+fill by world seed, brief from pool by environment (no LLM at runtime)."""
+    """Lair dungeon: skeleton+fill by world seed, brief from pool by environment (no LLM at runtime).
+    Starter Copper-rank lairs (CR ≤ 1.0) use compact `small=True` (~8 rooms); higher CR keeps full scale."""
     briefs = [r["data"] for r in _pool().pool_buildings("dungeon") if r["btype"] == l["env"]]
     brief = random.Random(f"dbrief|{_wid()}|{l['id']}").choice(briefs) if briefs else None
-    return generate(f"dng|{_wid()}|{l['id']}", l["env"], cr=l["cr"], brief=brief)
+    return generate(
+        f"dng|{_wid()}|{l['id']}", l["env"], cr=l["cr"], brief=brief, small=(float(l.get("cr", 1.0)) <= 1.0)
+    )
 
 
 def incident_delve(inc: dict) -> dict:
@@ -304,8 +307,11 @@ async def dungeon_move(request: Request):
             and to not in (st.get("npc_at") or {}):
         seed = (f"boss|{st['d']['seed']}" if c.get("boss")
                 else f"mob|{st['d']['seed']}|{to}")
-        cr = st["lair"]["cr"] * (1.0 if c.get("boss") else 0.35)
-        units = pick_encounter(max(0.2, cr), st["d"]["env"], seed=seed)
+        is_starter = float(st["lair"].get("cr", 1.0)) <= 1.0
+        boss_k = 0.55 if is_starter else 0.75
+        cr = st["lair"]["cr"] * (boss_k if c.get("boss") else 0.35)
+        cap = (2 if is_starter else 3) if c.get("boss") else (1 if is_starter else 2)
+        units = pick_encounter(max(0.2, cr), st["d"]["env"], seed=seed, max_units=cap)
         if units:
             narr.append("Хозяева комнаты поднимаются навстречу!" if not c.get("boss")
                         else f"{st['d'].get('chief') or 'Хозяин логова'} здесь.")

@@ -31,6 +31,7 @@ from aidnd.server.play.engine.core import (
     _mana_cap,
     _pc_hp,
     _pc_remember,
+    _pc_save,
     _spurns,
     _store,
     _tokens_ru,
@@ -231,6 +232,7 @@ async def use_item(request: Request):
     if it.get("kind") == "consumable":
         fx = _apply_consumable(it)                          # heal / mana from attrs (banded, code-owned)
         _store().inv_move(_wid(), iid, "used")              # drunk/consumed — item is gone
+        _pc_save()
         return {"consumed": True, "name": it["name"], "effects": fx,
                 "hp": _pc_hp(), "mana": _mana(), "mana_cap": _mana_cap(), "gt": _gt()}
     if not it.get("durability"):

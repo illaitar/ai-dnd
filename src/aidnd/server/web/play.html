@@ -2082,7 +2082,7 @@ async function learnGlyph(gid,teacher){await asTurn(async()=>{
   openMagic();  // перерисовать палитру/наставника с новым знанием
 });}
 // возобновить бой после перезагрузки страницы
-api('/api/play/combat').then(r=>{if(r.active)openCombat(r.combat,{name:r.lair.name,sub:r.lair.env+' · CR '+r.lair.cr});});
+api('/api/play/combat').then(r=>{if(r.active)openCombat(r.combat,{name:r.lair.name,sub:(r.lair.env_ru||r.lair.env)+' · CR '+r.lair.cr});});
 </script>
 </body>
 </html>

@@ -216,9 +216,19 @@ def direction_line(from_node, bid: str) -> str:
     # Spec §5 uses «за рыночной площадью» for the market and «у колодца» for the well.
     tail = ""
     if r.near_target is not None:
+        nt_id = getattr(r.near_target, "id", None)
         name = r.near_target.name
-        prep = "за" if ("площад" in name or "рынок" in name or "рыноч" in name) else "у"
-        tail = f", {prep} {_loc_form(name, prep)}"
+        if nt_id and (not name or name.startswith("Здание ")):
+            try:
+                from .core import _binfo
+                resolved = (_binfo(nt_id) or {}).get("name")
+                if resolved:
+                    name = resolved
+            except Exception:
+                pass
+        if name and not name.startswith("Здание "):
+            prep = "за" if ("площад" in name or "рынок" in name or "рыноч" in name) else "у"
+            tail = f", {prep} {_loc_form(name, prep)}"
     lm = next((_LM_WORD[t] for t in (r.landmarks or []) if t in _LM_WORD), "")
     sentence = " ".join(parts) + tail
     if lm:

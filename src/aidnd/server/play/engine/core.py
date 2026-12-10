@@ -514,6 +514,25 @@ def _descriptor(p) -> str:
     return f"{sex} ({cloth})" if cloth else sex
 
 
+def _trim_text(text: str, limit: int) -> str:
+    """Trim prose cleanly at a sentence or word boundary — never chop mid-word."""
+    s = str(text or "").strip()
+    if len(s) <= limit:
+        return s
+    cut = s[:limit]
+    for sep in (". ", "! ", "? "):
+        idx = cut.rfind(sep)
+        if idx >= limit // 2:
+            return cut[: idx + 1].strip()
+    sp = cut.rfind(" ")
+    base = (cut[:sp] if sp >= limit // 2 else cut).rstrip(" ,;:-—")
+    return base + "…"
+
+
+_HAIR_NOUN_HINTS = ("волос", "кос", "кудр", "пряд", "лыс", "бород", "бри", "чуб", "седин")
+_FACE_NOUN_HINTS = ("лиц", "глаз", "нос", "скул", "щек", "щёк", "подбород", "лоб", "губ", "усы", "бород")
+
+
 def _scene_descriptors(people, pids) -> dict:
     """Descriptors DISTINGUISHING strangers in THIS scene: pool stamps "scar on cheek" on half
     the city — greedily pick for each a CATEGORY mark not yet taken by scene neighbors
@@ -526,11 +545,22 @@ def _scene_descriptors(people, pids) -> dict:
         look = per.get("look") or {}
         sex = "женщина" if per.get("sex") == "f" else "мужчина"
         cands = []
-        for c in ((look.get("marks") or [None])[0], look.get("hair"), look.get("face"),
-                  look.get("clothing"), per.get("build")):
-            c = str(c).split(",")[0].strip().lower() if c and str(c).strip() else ""
-            if c:
-                cands.append(c)
+        raw_fields = (
+            ("mark", (look.get("marks") or [None])[0]),
+            ("hair", look.get("hair")),
+            ("face", look.get("face")),
+            ("clothing", look.get("clothing")),
+            ("build", per.get("build")),
+        )
+        for kind, raw in raw_fields:
+            c = str(raw).split(",")[0].strip().lower() if raw and str(raw).strip() else ""
+            if not c:
+                continue
+            if kind == "hair" and not any(h in c for h in _HAIR_NOUN_HINTS) and "усы" not in c.split():
+                c = f"{c} волосы"
+            elif kind == "face" and not any(h in c for h in _FACE_NOUN_HINTS):
+                c = f"{c} лицо"
+            cands.append(c)
         pick = None
         for c in cands:
             cat = c.split()[0][:5]                     # category = stem of first word ("scar…")

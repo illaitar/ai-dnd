@@ -427,8 +427,11 @@ def plan_agenda(state, world, ctx: dict, manager) -> Agenda | None:
         return None
     imp = data.get("importance", 0.75)
     imp_val = max(0.0, min(1.0, float(imp))) if isinstance(imp, (int, float)) else 0.75
-    return Agenda(str(data.get("summary", "цель"))[:80], str(data.get("kind", "ambition")),
-                  imp_val, ms)
+    raw_sum = str(data.get("summary", "цель")).strip()
+    if len(raw_sum) > 140:
+        sp = raw_sum[:140].rfind(" ")
+        raw_sum = (raw_sum[:sp] if sp > 60 else raw_sum[:140]).rstrip(" ,;:-—") + "…"
+    return Agenda(raw_sum, str(data.get("kind", "ambition")), imp_val, ms)
 
 
 # ── tool sequence execution over the world ──

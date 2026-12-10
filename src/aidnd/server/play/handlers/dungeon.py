@@ -102,6 +102,12 @@ def incident_delve(inc: dict) -> dict:
         spot = next((r["id"] for r in d["rooms"]
                      if "treasure" in r["tags"] or r.get("frole") == "склад"), d["goal"])
         st["captive_at"] = spot
+    if inc.get("node") is not None:                    # arrive honestly at the incident building instead of teleporting back to a smithy
+        _S["loc"] = inc["node"]
+        _S["inside"] = None
+        _S["room"] = None
+        _S["zone"] = None
+        _S["dlg"] = None
     _S["dungeon"] = st
     _gt_add(PB["lair_travel_min"])
     narr = [f"{inc['title']}: {inc['pitch']}",

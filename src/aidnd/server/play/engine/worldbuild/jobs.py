@@ -57,8 +57,8 @@ def _assign_key_buildings(city) -> None:
 _VENUE_NEED = {"трактирщик", "лавочник", "оружейник", "жрец", "маг"}   # no venue ⟹ day laborer
 _HOME_PRODUCER = {"дубильщик", "сапожник", "мельник", "кузнец", "знахарка"}  # craft at home
 _MOBILE_ROLE = {"стражник", "головорез", "бродяга", "бард", "горожанин"}
-_WORKCAP = {"таверн": 6, "трактир": 6, "гильд": 6, "игорн": 4, "лавк": 3, "оружейн": 2,
-            "кузн": 3, "храм": 3, "молельн": 3, "часовн": 3, "лечебн": 3, "мастерск": 3,
+_WORKCAP = {"таверн": 2, "трактир": 2, "гильд": 3, "игорн": 3, "лавк": 2, "оружейн": 2,
+            "кузн": 2, "храм": 3, "молельн": 2, "часовн": 2, "лечебн": 2, "мастерск": 2,
             "башн": 2, "магич": 2}
 
 
@@ -80,12 +80,14 @@ def _plan_jobs(city, homes: dict, roles: dict) -> dict:
     for bid, kb in sorted(city.key_buildings.items()):  # venue recruits NEAREST by role
         want = _role_for_building(bid)
         info = (_binfo(bid)["kind"] + " " + _binfo(bid)["name"]).lower()
-        cap = next((c for w, c in _WORKCAP.items() if w in info), 3)
+        cap = next((c for w, c in _WORKCAP.items() if w in info), 2)
         cand = sorted((pid for pid, r in roles.items()
                        if r == want and pid not in assigned),
                       key=lambda pid: dist(pid, kb.node))
-        for pid in cand[:cap]:
-            out[pid] = (bid, None)
+        for idx, pid in enumerate(cand[:cap]):
+            # Only one primary innkeeper per tavern; extra staff serve as helpers, not clone innkeepers.
+            override = "работник трактира" if (want == "трактирщик" and idx > 0) else None
+            out[pid] = (bid, override)
             assigned.add(pid)
     for pid, r in roles.items():                        # remainder: home-producer / day laborer
         if pid in assigned:

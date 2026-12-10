@@ -33,6 +33,7 @@ from aidnd.server.play.engine.core import (
     _pc_remember,
     _store,
     _tokens_ru,
+    _trim_text,
     _wid,
 )
 from aidnd.server.play.mechanics.items import _cont_holder, _materialize_npc
@@ -52,7 +53,8 @@ _CONTRACT_SYS = (
     "(например: bring траву → deliver зелье жене мельника).\n"
     'Верни СТРОГО JSON: {"steps": [{"kind": "bring|deliver|visit|befriend|dead", '
     '"want": "<вещь дословно или null>", "target": "<имя человека/место дословно или null>"}, ...], '
-    '"reward": <целое, не больше наличности>, "pitch": "<просьба В ХАРАКТЕРЕ, 1-2 фразы, с сутью и наградой>"}. '
+    '"reward": <целое число в зм (золотые монеты), не больше наличности>, '
+    '"pitch": "<просьба В ХАРАКТЕРЕ, 1-2 законченные фразы, с сутью и наградой строго в зм (не серебряных)>"}. '
     "Для простого поручения — steps из одного элемента."
 )
 
@@ -256,7 +258,7 @@ def _make_contract(npc: str, status: str) -> dict | None:
         ),
         "reward_item": (reward_item[0] if reward_item else None),
         "reward_name": (reward_item[1]["name"] if reward_item else None),
-        "pitch": str(d.get("pitch") or "")[:220],
+        "pitch": _trim_text(str(d.get("pitch") or ""), 320),
         "why": getattr(ag, "summary", ""),
     }
     cid = f"ct:{npc}:{_mt()}"

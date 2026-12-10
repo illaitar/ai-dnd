@@ -126,3 +126,37 @@ def test_solvable_back_and_reachable_without_respect_one_way_chutes_and_secrets(
 def test_journal_accept_reads_what_fallback():
     txt = _facts_ru("accept", {"giver_name": "Гильдия", "what": "Шайка у мельницы", "reward": 12})
     assert "Шайка у мельницы" in txt
+
+
+def test_playtest_fixes_trim_descriptors_topics_and_jobs():
+    from types import SimpleNamespace
+
+    from aidnd.server.play.engine.core import _scene_descriptors, _trim_text
+    from aidnd.server.play.engine.narrator.voice import _topics_for
+    from aidnd.server.play.engine.worldbuild.jobs import _WORKCAP
+
+    # Clean word/sentence trimming — never mid-word cut like "из с"
+    s = "Принеси мне мешочек с монетами, отдам тебе десять зм из своих сбережений."
+    tr = _trim_text(s, 52)
+    assert not tr.endswith("из с") and (tr.endswith("…") or tr.endswith("."))
+
+    # Hair & face descriptors without noun get "волосы" / "лицо" appended ("русые" must not match "усы")
+    p1 = SimpleNamespace(persona={"sex": "m", "look": {"hair": "русые, длинные"}})
+    p2 = SimpleNamespace(persona={"sex": "f", "look": {"hair": "тёмно-каштановые, в косе"}})
+    p3_face = SimpleNamespace(persona={"sex": "m", "look": {"face": "округлое, загорелое"}})
+    desc = _scene_descriptors({"p1": p1, "p2": p2, "p3": p3_face}, ["p1", "p2", "p3"])
+    assert "русые волосы" in desc["p1"]
+    assert "тёмно-каштановые волосы" in desc["p2"]
+    assert "округлое лицо" in desc["p3"]
+
+    # _topics_for never leaks private 'wants' and never hard-chops at 40 chars
+    p3 = SimpleNamespace(persona={
+        "rumors": ["говорят, Аля знает, где спрятан клад старого мельника"],
+        "wants": ["отыскать способ отомстить хозяину трактира"],
+    })
+    topics = _topics_for(p3)
+    assert all("отомстить" not in t for t in topics)
+    assert any("старого мельника" in t for t in topics)
+
+    # Tavern workcap bounded (no 6 innkeepers in one hall)
+    assert _WORKCAP["таверн"] <= 2 and _WORKCAP["трактир"] <= 2

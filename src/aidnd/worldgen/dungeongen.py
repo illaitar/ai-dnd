@@ -64,7 +64,7 @@ def _attempt(seed: str, env: str, small: bool = False) -> dict | None:
     types = [t for t in _dtypes() if env in t["envs"]] or _dtypes()
     dt = rng.choices(types, weights=[t["w"] for t in types])[0]
     n_floors = 1 if small else rng.randint(*dt.get("floors", [1, 1]))
-    per_floor = (10 if small else
+    per_floor = (8 if small else
                  rng.randint(12, 17) if n_floors > 1 else rng.randint(16, 26))
 
     floors, stairs_pts = [], []

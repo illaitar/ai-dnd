@@ -77,9 +77,16 @@ def _board_postings() -> list:
 def board():
     _play()
     gb = _guild_bid()
+    at_guild = bool(
+        gb
+        and (
+            _S.get("inside") == gb
+            or _S.get("loc") == (_S.get("keynode") or {}).get(gb)
+        )
+    )
     joined = None
-    if not _pc_badge() and not _store().flag_get(_wid(), "guild_mark|pc"):
-        _mint_badge(0)  # first call — accepted, here's Bronze
+    if at_guild and not _pc_badge() and not _store().flag_get(_wid(), "guild_mark|pc"):
+        _mint_badge(0)  # first visit to the guild — accepted, here's Bronze
         joined = "Тебя приняли в гильдию. Вот жетон приключенца (Медь)."
     return {
         "guild": (_binfo(gb)["name"] if gb else None),

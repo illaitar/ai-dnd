@@ -356,11 +356,16 @@ def _voice(
 
 
 def _topics_for(p) -> list:
-    """Conversation topics — from PERSONA (rumors/wants), not from role table."""
+    """Conversation topics — public town rumors only (never leak private hidden wants),
+    cleanly trimmed at word boundaries."""
+    from ..core import _trim_text
+
     per = p.persona or {}
-    out = [t[:40] for t in (per.get("rumors") or [])[:2]] + [
-        t[:40] for t in (per.get("wants") or [])[:1]
-    ]
+    out = [_trim_text(t, 96) for t in (per.get("rumors") or [])[:2] if str(t or "").strip()]
+    for fallback in ("что нового в городе?", "как здесь живётся?"):
+        if len(out) >= 2:
+            break
+        out.append(fallback)
     return out or ["что нового?", "о городе", "о жизни здесь"]
 
 

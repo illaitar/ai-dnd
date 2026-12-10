@@ -635,6 +635,40 @@ def _brandish(text: str, people: dict, crof: dict, loc, out: dict) -> dict:
     return out
 
 
+_TAVERN_MEAL_RE = re.compile(
+    r"(похлёбк|похлебк|суп|ед[ауы]|поесть|поужин|позавтрак|обед|хлеб|жаркое|мяс[оа]|эл[ья]|пив[оа]|вин[оа]|кружк|выпить|заказ)",
+    re.IGNORECASE,
+)
+
+
+def _try_tavern_meal(text: str, res: dict) -> bool:
+    """Handle freeform ordering food/drink inside a tavern instead of aborting with 'not at hand'."""
+    bid = _S.get("inside")
+    if not bid or not _TAVERN_MEAL_RE.search(text):
+        return False
+    info = _binfo(bid)
+    bk = (info.get("kind", "") + " " + info.get("name", "")).lower()
+    if not any(w in bk for w in ("таверн", "трактир", "корчм", "постоял")):
+        return False
+    cost = 1
+    if _pc_coins() < cost:
+        res["narr"].append("В кошеле пусто — на горячую миску не хватает и одной монеты.")
+        return True
+    _store().purse_add(_wid(), "pc", -cost)
+    _gt_add(10)
+    hp0 = _pc_hp()
+    hp_max = int(PB.get("pc_max_hp", 18))
+    if hp0 < hp_max:
+        _pc_hp(set_to=min(hp_max, hp0 + 2))
+        _pc_save()
+        res["narr"].append(
+            f"На стойке появляется горячая миска похлёбки и кружка эля (−{cost} зм). Тепло расходится по телу (+{min(2, hp_max - hp0)} HP)."
+        )
+    else:
+        res["narr"].append(f"На стойке появляется горячая миска похлёбки и кружка эля (−{cost} зм). Ты неспешно утоляешь голод.")
+    return True
+
+
 def _run_plan(steps: list, sc: dict, text: str) -> dict:
     """Chain executor: links in order, NO rollback. Breaks plan: link fails, contour change
     (talk/combat/loot/move) and SALIENT scene event (hall exploded — world intervened, pattern
@@ -658,6 +692,8 @@ def _run_plan(steps: list, sc: dict, text: str) -> dict:
         step["_text"] = text
         if (len(steps) > 1 and step.get("verb") in ("take", "give", "use", "inspect")
                 and not any(step.get(k) for k in ("item", "container", "npc"))):
+            if _try_tavern_meal(text, res):
+                continue
             res["narr"].append("Этого нет под рукой — план обрывается.")
             break                                     # in the chain narrator does NOT gift non-existent things
         r = _attempt(step, sc)

@@ -63,6 +63,10 @@ def _lairs() -> list:
         rng = random.Random("lairs|1")
         out = []
         envs = ["Forest", "Hill", "Grassland", "Swamp", "Ruin", "Caverns"]
+        env_ru = {
+            "Forest": "Лес", "Hill": "Холмы", "Grassland": "Степь",
+            "Swamp": "Болото", "Ruin": "Руины", "Caverns": "Пещеры",
+        }
         for i in range(PB["lairs"]):
             ang = (i / PB["lairs"]) * 6.2832 + rng.uniform(-0.3, 0.3)
             rr = 300 * (1.25 + rng.uniform(0, 0.45))
@@ -76,6 +80,7 @@ def _lairs() -> list:
                     "id": f"lair:{i}",
                     "name": lair_name(units, random.Random(f"ln|{i}")),
                     "env": env,
+                    "env_ru": env_ru.get(env, env),
                     "cr": round(sum(u.cr for u in units), 2),
                     "n": len(units),
                     "foe": (units[0].name if units else "?"),

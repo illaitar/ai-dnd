@@ -41,14 +41,13 @@ src/aidnd/
         narrator/   voice (_voice · DM) · snapshot (_dm_snapshot) · lookup (_world_lookup) · scene_digest
         sound/      audibility · fidelity (cutout) · ambient  (Pillar 1, docs/sound-attention.md)
         action/     arbiter (PRIMITIVES · resolve · context assembler)
-        loop/       tick (_world_tick) · routine (Ring B)
+        loop/       tick (_world_tick) · routine (Ring B) · live/ (build · conductor · gossip · trade · helpers)
         quests/     pipeline · seeds · casting · offer · director · foreshadow · twist · framing ·
                     salience · bridge (Milestone→journal)   (docs/quests.md)
-        world.py    STILL BIG (1395) — Ring A live conductor: _live_build / _live_tick / _gossip /
-                    market+trade steps / salience  (the last megafile; see "What's left")
+        world.py    (210) thin re-export facade over loop/live/ + handlers/contracts + worldbuild/scene
         core.py     (425) thin re-export shim over session/ + pc/  ·  resolve.py (35) facade → action+narrator
         convo · economy · incidents · geo · journal · worldsim · zones · open_hours
-      handlers/     act(freeform) · travel · observe · inventory · trade · board · dungeon · magic ·
+      handlers/     act(freeform) · travel · observe · inventory · trade · board · contracts · dungeon · magic ·
                     crime · dialogue · misc   (freeform.py 653 still holds _attempt + verb executors)
       mechanics/    combat · contracts · deals · haggle · items
 bench/              harness · llmtap · snapshot · trace   (end-to-end bench, Increment 1 only — docs/bench.md)
@@ -57,11 +56,10 @@ scripts/            peoplegen · depgen · furnish · backfill_centroids · benc
 
 ## What's left (honest debt)
 
-1. **`engine/world.py` — 1395 lines, the last megafile.** It is the Ring A **live conductor**
-   (`_live_build` ~260, `_live_tick` ~200, `_gossip`, market/trade steps, `_salient`). Target home:
-   `loop/live/` (build · conductor · gossip), splitting `_live_tick` into <50-line steps. Everything
-   else the old map named (`session · pc · worldbuild · scene · narrator · sound`) already moved out.
-2. **`handlers/freeform.py` — 653 lines.** Still holds `_attempt` (the primitive×manner executor) and
+1. **`engine/world.py` → `loop/live/` (DONE ✔):** Ring A live conductor split into `loop/live/`
+   (`build`, `conductor`, `gossip`, `trade`, `helpers`) and `handlers/contracts.py`; `world.py` is
+   now a thin re-export facade.
+2. **`handlers/freeform.py` — ~730 lines.** Still holds `_attempt` (the primitive×manner executor) and
    the per-verb gates. Target: `action/attempt.py` + `action/verbs/*` (one executor per verb). The
    arbiter half (`resolve`) already lives in `action/arbiter.py`.
 3. **`_S` — untyped dict-blob** behind the `session/state.py` proxy, touched from many functions;

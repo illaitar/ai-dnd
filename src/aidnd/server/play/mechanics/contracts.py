@@ -36,7 +36,7 @@ from aidnd.server.play.engine.core import (
     _trim_text,
     _wid,
 )
-from aidnd.server.play.mechanics.items import _cont_holder, _materialize_npc
+from aidnd.server.play.mechanics.items import _cont_holder, _materialize_npc, _pc_coins
 
 from .context import MechanicsContext, resolve_ctx
 
@@ -146,6 +146,22 @@ def _build_step(spec, npc, p, cands, own, others, *, session=None) -> dict | Non
     return step
 
 
+def _claimed_contract_targets(st, wid: int) -> tuple[set[tuple[str, str]], set[str]]:
+    """Collect (want, where) pairs and container locations already used by live/offered contracts."""
+    pairs: set[tuple[str, str]] = set()
+    places: set[str] = set()
+    for status in ("active", "offered", "board"):
+        for ct in st.contracts(wid, status):
+            for step in _ct_steps(ct):
+                w = (step.get("want") or "").strip().lower()
+                wh = (step.get("where") or "").strip().lower()
+                if w and wh:
+                    pairs.add((w, wh))
+                if wh and "(" in wh:
+                    places.add(wh)
+    return pairs, places
+
+
 def _contract_candidates(
     giver: str,
     *,
@@ -154,9 +170,11 @@ def _contract_candidates(
     pb=None,
     ctx: MechanicsContext | None = None,
 ) -> list:
-    """Real goals for contract: contents of building containers + valuables OF OTHER people."""
+    """Real goals for contract: contents of building containers + valuables OF OTHER people.
+    Deduplicates against active/offered/board contracts so multiple NPCs don't point to the same chest."""
     sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
-    out = []
+    claimed_pairs, claimed_places = _claimed_contract_targets(st, wid)
+    raw = []
     giver_work = (sess.get("people") or {}).get(giver)
     giver_work = giver_work.work if giver_work else None
     for bid in list((sess.get("cr2b") or {}).values()):
@@ -168,13 +186,26 @@ def _contract_candidates(
         nm_b = _binfo(bid)["name"]
         for cnt in bd["data"].get("containers") or []:
             for it_s in (cnt.get("contents") or [])[:2]:
-                out.append({"name": it_s, "where": f"{cnt['name']} ({nm_b})"})
+                raw.append({"name": it_s, "where": f"{cnt['name']} ({nm_b})"})
     for pid, p in sorted((sess.get("people") or {}).items()):
         if pid == giver:
             continue
         for v in ((p.persona or {}).get("valuables") or [])[:1]:
-            out.append({"name": v, "where": f"при {p.name} ({p.role})"})
-    return out[:24]
+            raw.append({"name": v, "where": f"при {p.name} ({p.role})"})
+    strict = [
+        c
+        for c in raw
+        if (c["name"].strip().lower(), c["where"].strip().lower()) not in claimed_pairs
+        and c["where"].strip().lower() not in claimed_places
+    ]
+    if strict:
+        return strict[:24]
+    relaxed = [
+        c
+        for c in raw
+        if (c["name"].strip().lower(), c["where"].strip().lower()) not in claimed_pairs
+    ]
+    return (relaxed or raw)[:24]
 
 
 def _contract_offer(
@@ -774,6 +805,125 @@ def _board_npc_fulfill(
         )
         news.append(f"с доски сняли: «{_step_desc(_ct_cur(ct))}» — выполнено горожанином")
     return news
+
+
+def _contracts_targeting(
+    pid: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list[dict]:
+    """Active hostile contracts targeting `pid` (kill contract or theft directly off `pid`)."""
+    sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    p = (sess.get("people") or {}).get(pid)
+    if not p:
+        return []
+    out = []
+    p_tag = f"при {p.name}".lower()
+    for ct in st.contracts(wid, "active"):
+        cur = _ct_cur(ct)
+        kind = cur.get("kind")
+        if kind == "dead" and cur.get("target") == pid:
+            out.append({"id": ct["id"], "kind": "dead", "giver_name": ct.get("giver_name", "?")})
+        elif kind == "bring" and p_tag in (cur.get("where") or "").lower():
+            out.append(
+                {
+                    "id": ct["id"],
+                    "kind": "bring",
+                    "want": cur.get("want", ""),
+                    "giver_name": ct.get("giver_name", "?"),
+                }
+            )
+    return out
+
+
+def _warn_contract_target(
+    pid: str,
+    cid: str,
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> dict:
+    """Nonlinear twist: warn the target of an active kill/theft contract instead of executing it."""
+    from aidnd.server.play.engine import deeds as _deeds
+    from aidnd.server.play.engine.journal import j_beat
+
+    sess, st, cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    people = sess.get("people") or {}
+    tgt = people.get(pid)
+    if not tgt:
+        return {"error": "нет такого человека"}
+    ct = next((c for c in st.contracts(wid, "active") if c["id"] == cid), None)
+    if not ct:
+        return {"error": "нет такого активного дела"}
+    allowed = {x["id"] for x in _contracts_targeting(pid, ctx=mctx)}
+    if cid not in allowed:
+        return {"error": "это дело не касается этого человека"}
+
+    data = {k: v for k, v in ct.items() if k not in ("id", "status")}
+    data["outcome"] = "warned_target"
+    st.save_contract(wid, cid, "closed", data)
+
+    giver_id = ct.get("giver")
+    giver_name = ct.get("giver_name") or "заказчик"
+    rel_t = tgt.state.relationships.setdefault(
+        PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0, "anchored": False}
+    )
+    rel_t["affinity"] = min(1.0, float(rel_t.get("affinity", 0.0)) + 0.30)
+    rel_t["trust"] = min(1.0, float(rel_t.get("trust", 0.0)) + 0.35)
+    rel_t["anchored"] = True
+    tgt.state.memory.add(
+        f"Странник предупредил меня: {giver_name} нанял(а) его против меня",
+        _mt(),
+        0.95,
+        about=[PLAYER, giver_id] if giver_id else [PLAYER],
+    )
+    _npc_save(pid)
+
+    if giver_id and giver_id in people:
+        g = people[giver_id]
+        rel_g = g.state.relationships.setdefault(
+            PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0, "anchored": False}
+        )
+        rel_g["affinity"] = max(-1.0, float(rel_g.get("affinity", 0.0)) - 0.35)
+        rel_g["trust"] = max(0.0, float(rel_g.get("trust", 0.0)) - 0.40)
+        rel_g["anchored"] = True
+        g.state.memory.add(
+            f"Странник сдал мой уговор и предупредил {tgt.name}",
+            _mt(),
+            0.9,
+            about=[PLAYER, pid],
+        )
+        _npc_save(giver_id)
+
+    tip = min(8, st.purse_get(wid, pid) // 3)
+    if tip > 0:
+        st.purse_add(wid, pid, -tip)
+        st.purse_add(wid, "pc", tip)
+
+    j_beat(cid, "twist", {"text": f"Ты предупредил {tgt.name} о замысле {giver_name}."})
+    _deeds.record(
+        PLAYER,
+        "favor",
+        obj=f"предупредил {tgt.name} о замысле {giver_name}",
+        data={"target": pid, "giver": giver_id},
+    )
+    _pc_remember(f"предупредил {tgt.name} о заказе от {giver_name}", 0.8, about=[pid])
+    tip_s = f" В благодарность {tgt.name} суёт тебе {tip} зм." if tip > 0 else ""
+    return {
+        "warned": True,
+        "contract_id": cid,
+        "coins": _pc_coins(ctx=mctx),
+        "narr": [
+            f"Ты открываешь {tgt.name} замысел {giver_name}. "
+            f"Дело сорвано — но у тебя появился благодарный союзник.{tip_s}"
+        ],
+    }
 
 
 def trait_hints_str(p) -> str:

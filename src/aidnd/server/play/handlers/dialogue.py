@@ -52,7 +52,12 @@ from aidnd.server.play.engine.resolve import _voice
 from aidnd.server.play.engine.world import _play, _scene_dict, _world_tick_fast
 from aidnd.server.play.handlers.freeform import _say_aloud
 from aidnd.server.play.handlers.trade import _wares_price
-from aidnd.server.play.mechanics.contracts import _contract_offer, _contract_on_talk
+from aidnd.server.play.mechanics.contracts import (
+    _contract_offer,
+    _contract_on_talk,
+    _contracts_targeting,
+    _warn_contract_target,
+)
 from aidnd.server.play.mechanics.items import (
     _ROLE_NODE,
     _materialize_npc,
@@ -396,4 +401,21 @@ async def npc_card(request: Request):
         "gnaw": _gnaw_for(npc),
         "in_party": in_party,
         "recruit_terms": None if in_party else recruit_terms(p),
+        "warn_contracts": _contracts_targeting(npc),
     }
+
+
+@router.post("/api/play/contract_warn")
+async def contract_warn(request: Request):
+    """Warn a present NPC that someone hired the player to harm or rob them."""
+    _city, people, crof_, _cr2b, loc_ = _play()
+    b = await request.json()
+    npc = str(b.get("npc") or "")
+    cid = str(b.get("contract_id") or "")
+    if npc not in people or npc not in _here_settled(loc_, crof_):
+        return {"error": "этого человека нет рядом"}
+    res = _warn_contract_target(npc, cid)
+    if res.get("error"):
+        return res
+    _gt_add(PB["talk_min"])
+    return {**res, "gt": _gt()}

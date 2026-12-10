@@ -31,6 +31,8 @@ def isolated_world(monkeypatch):
 
     monkeypatch.setattr(persist, "_STORE", WorldStore(os.path.join(tempfile.mkdtemp(), "live.db")))
     core._S["city"] = None
+    core._S["dungeon"] = None
+    core._S["combat"] = None
     _play()
     core._S["gt"] = 8 * 60
     return None

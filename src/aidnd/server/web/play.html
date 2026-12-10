@@ -1263,6 +1263,9 @@ function renderNpcCard(d,id){
   }
   const refuseNote=(!d.in_party&&hereNow&&rt&&!rt.willing)
     ?`<div class="kn" style="font-style:italic;color:var(--faint)">отряд: ${esc(rt.reason)}</div>`:'';
+  const warnBtns=(hereNow&&(d.warn_contracts||[]).length)
+    ?(d.warn_contracts||[]).map(w=>`<button type="button" class="talkcta" style="border-color:rgba(217,164,65,.6);color:var(--gold)" data-nid="${esc(nid)}" data-cid="${esc(w.id)}" onclick="warnTarget(this.dataset.nid,this.dataset.cid)">Предупредить (${esc(w.giver_name)})</button>`).join('')
+    :'';
   $('npccard').innerHTML=`<div class="portrait">${portrait}<div class="frame"></div></div>
     <div class="who"><span class="name">${esc(d.name||'?')}</span>${known?`<span class="role">· ${esc(d.role)}</span>`:''}${d.in_party?' <span class="role" style="color:#5db07a">· в отряде</span>':''}</div>
     <div class="meter"><span class="ml">тепло</span>${bar(affF,'var(--gold)')}<span class="mv">${Math.round(affF*100)}%</span></div>
@@ -1275,9 +1278,20 @@ function renderNpcCard(d,id){
     <div class="npc-actions">
       ${canTalk?`<button type="button" class="talkcta" data-nid="${esc(nid)}" onclick="talkFromCard(this.dataset.nid)">Поговорить</button>`:''}
       ${partyBtn}
+      ${warnBtns}
       <button type="button" class="end" onclick="closeNpcCard()">&#8592; назад</button>
     </div>`;
 }
+async function warnTarget(npc,cid){await asTurn(async()=>{
+  const r=await api('/api/play/contract_warn',{npc,contract_id:cid});
+  if(!r||r.llm_error||r.limited)return;
+  closeNpcCard();
+  if(r.error){push('sys',esc(r.error));return;}
+  (r.narr||[]).forEach(t=>push('narr',esc(t)));
+  if(r.coins!=null)setCoins(r.coins);
+  if(r.gt!=null){GT=r.gt;setClock();}
+  renderJobs();
+});}
 async function renderParty(){
   const r=await api('/api/play/party');
   const sec=$('partysec'),el=$('partylist');

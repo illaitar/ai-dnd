@@ -206,6 +206,30 @@ def _listener_zone(pid: str, w, lv: dict, zones_l: list | None) -> dict:
     return zl[0] if zl else {"id": lv.get("place", "room"), "name": lv.get("place", "room")}
 
 
+_TENSION_DECAY = 0.70
+_TENSION_ACTIVE = 0.35
+_KEEPER_ROLES = frozenset({"стражник", "трактирщик", "хозяин", "вышибала", "комендант"})
+
+
+def _update_tension(lv: dict, salient: str | None) -> float:
+    """Spike room tension on steel/shout events; otherwise decay smoothly over multiple ticks."""
+    from aidnd.server.play.engine.attention.events import _classify_salient
+
+    cur = float(lv.get("tension") or 0.0)
+    if salient:
+        kind, _loud = _classify_salient(str(salient))
+        spike = 1.0 if kind == "steel" else 0.70
+        cur = max(cur, spike)
+        lv["tension_cause"] = str(salient)
+    else:
+        cur = round(cur * _TENSION_DECAY, 3)
+        if cur < 0.25:
+            cur = 0.0
+            lv.pop("tension_cause", None)
+    lv["tension"] = cur
+    return cur
+
+
 def _score_impulses(order: list, w, lv: dict, inz, salient, pc_heard: dict,
                     oaths_due: set, fore_impulse: set,
                     attn_events: list | None = None, zones_l: list | None = None) -> tuple[dict, dict, set]:
@@ -214,6 +238,7 @@ def _score_impulses(order: list, w, lv: dict, inz, salient, pc_heard: dict,
     greeted = lv.setdefault("greeted", set())
     claimed_this_tick: set = set()
     greet_target: dict = {}
+    tension = float(lv.get("tension") or 0.0)
     pc_here = PLAYER in w.bodies and (
         w.bodies[PLAYER].place in inz if inz else w.bodies[PLAYER].place == lv["place"])
     for pid in order:
@@ -239,6 +264,16 @@ def _score_impulses(order: list, w, lv: dict, inz, salient, pc_heard: dict,
             elif st.agendas:
                 jit = random.Random(f"agimp|{pid}|{lv['clock']}").random()
                 imp, why = 0.6 + 0.7 * jit, "агенда"
+        if tension >= _TENSION_ACTIVE and not salient:
+            role_l = str((lv.get("roles") or {}).get(pid, "")).lower()
+            is_keeper = bool(getattr(st, "on_shift", 0.0) > 0.0) or any(
+                rk in role_l for rk in _KEEPER_ROLES
+            )
+            bravery = float(st.config.traits.get("bravery", 0.5))
+            if is_keeper or bravery >= 0.65:
+                t_imp = 2.2 + tension * 1.2
+                if t_imp > imp:
+                    imp, why = t_imp, "напряжение"
         ph = _pc_said_impulse(pc_heard.get(pid, ""))
         if ph > imp:
             imp, why = ph, "услышал чужака"
@@ -596,6 +631,7 @@ def _live_tick(people) -> tuple:
 
     conv_tick(lv, lambda m: w.bodies[m].place if m in w.bodies else None)
     salient = lv.pop("salient", None)
+    tension = _update_tension(lv, salient)
     if salient and "чужак" not in str(salient):
         from aidnd.server.play.engine.pc.luck import _pc_inspire
 
@@ -639,6 +675,12 @@ def _live_tick(people) -> tuple:
     ctx["convs"] = {pid: b for pid in actors if (b := conv_block(lv, pid, lv["names"]))}
     if salient:
         ctx["event"] = salient
+    elif tension >= _TENSION_ACTIVE:
+        cause = lv.get("tension_cause") or "недавняя угроза"
+        ctx["event"] = (
+            f"В зале всё ещё висит тяжёлое напряжение ({cause}). "
+            "Пустых бесед нет — хозяева и смелые держат нарушителя на прицеле, требуя убрать сталь или уйти."
+        )
     ctx["oaths"] = oaths
     ctx["foreshadow"] = fore
     ctx["newcomer"] = {gp: ("новоприбывший гость" if nc == PLAYER

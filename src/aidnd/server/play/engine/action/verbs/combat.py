@@ -71,6 +71,8 @@ def _start_duel(npc: str, people: dict, crof: dict, loc, cr2b: dict, out: dict) 
     lv = _S.get("live")
     if lv is not None:
         lv["salient"] = f"чужак выхватил оружие на {p.name}!"
+        lv["tension"] = 1.0
+        lv["tension_cause"] = lv["salient"]
     out["combat"] = True
     out["narr"].append(f"Ты бросаешься на {p.name}. Назад дороги нет.")
     return out
@@ -84,6 +86,8 @@ def _brandish(text: str, people: dict, crof: dict, loc, out: dict) -> dict:
     lv = _S.get("live")
     if lv is not None:
         lv["salient"] = "чужак обнажил оружие, никого не назвав!"
+        lv["tension"] = 1.0
+        lv["tension_cause"] = lv["salient"]
     out["narr"].append(
         "Сталь со свистом выходит из ножен. Разговоры обрываются, взгляды напрягаются — "
         "никто не знает, на кого ты бросишься."

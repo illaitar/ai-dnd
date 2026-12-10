@@ -5,40 +5,88 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Вход — AI-DnD</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1413'/%3E%3Cpolygon points='16,3 19,13 29,16 19,19 16,29 13,19 3,16 13,13' fill='%23c9a24e'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    :root{
+      --bg:#0e1413;--panel:#161d1c;--panel2:#1b2422;--raise:#212b29;
+      --line:#2a3634;--line2:#384643;--ink:#dccfb4;--dim:#8a968b;--faint:#5a6660;
+      --gold:#c9a24e;--gold-dim:#8f7539;--red:#bd5749;
+      --serif:"Iowan Old Style",Georgia,"Times New Roman",serif;
+      --sans:-apple-system,Segoe UI,Roboto,sans-serif
+    }
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ink);font:15px/1.6 var(--sans);min-height:100vh;
+      display:flex;align-items:center;justify-content:center;padding:20px 12px;
+      background:
+        radial-gradient(130% 100% at 12% -8%, #1b2726 0%, transparent 55%),
+        radial-gradient(120% 120% at 100% 108%, #14201d 0%, transparent 60%),
+        var(--bg)}
+    .card{width:min(410px,94vw);background:linear-gradient(168deg,var(--panel),var(--panel2));
+      border:1px solid var(--line2);border-radius:16px;padding:32px 34px;
+      box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(230,220,190,.04)}
+    h1{font:600 26px var(--serif);color:var(--gold);margin:0 0 6px;letter-spacing:.02em}
+    .sub{color:var(--dim);font:italic 14px/1.5 var(--serif);margin:0 0 22px}
+    .field{display:block;width:100%;margin-bottom:12px;padding:11px 14px;border-radius:10px;
+      background:var(--bg);border:1px solid var(--line2);color:var(--ink);
+      font:14px var(--sans);outline:none;transition:border-color .15s}
+    .field:focus{border-color:var(--gold-dim)}
+    .actions{display:flex;gap:10px;margin-top:8px}
+    .btn{flex:1;padding:11px 14px;border-radius:10px;font:600 14px var(--sans);cursor:pointer;transition:.15s}
+    .btn.primary{background:var(--gold);border:0;color:#1a1408}
+    .btn.primary:hover{filter:brightness(1.08)}
+    .btn.secondary{background:transparent;border:1px solid var(--line2);color:var(--ink)}
+    .btn.secondary:hover{border-color:var(--gold-dim);color:var(--gold)}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    #msg{min-height:20px;margin-top:14px;font-size:13px;color:var(--red)}
+    #msg.wait{color:var(--dim)}
+    .foot{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px}
+    .foot a{color:var(--dim);text-decoration:none}
+    .foot a:hover{color:var(--gold)}
+    :focus-visible{outline:2px solid var(--gold-dim);outline-offset:2px}
+  </style>
 </head>
 <body>
-  <div class="login-wrap">
-    <div class="ui-box login-box">
-      <h1>⚔️ AI-DnD</h1>
-      <p class="state">Войдите или зарегистрируйтесь, чтобы играть.</p>
-      <input id="email" type="email" placeholder="email" autocomplete="username" class="auth-input">
-      <input id="pass" type="password" placeholder="пароль (минимум 6)" autocomplete="current-password" class="auth-input">
-      <div class="menu-actions">
-        <button class="mbtn" id="login">Войти</button>
-        <button class="mbtn" id="register">Регистрация</button>
-      </div>
-      <div id="msg" class="state"></div>
+  <div class="card">
+    <h1>&#10022; AI-DnD</h1>
+    <p class="sub">Войдите или создайте аккаунт, чтобы сохранить свой город и прогресс.</p>
+    <input id="email" type="email" placeholder="email" autocomplete="username" class="field">
+    <input id="pass" type="password" placeholder="пароль (минимум 6 символов)" autocomplete="current-password" class="field">
+    <div class="actions">
+      <button class="btn primary" id="login">Войти</button>
+      <button class="btn secondary" id="register">Регистрация</button>
     </div>
+    <div id="msg" role="alert"></div>
+    <div class="foot"><a href="/">&#8592; на главную</a></div>
   </div>
   <script>
     const $ = (id) => document.getElementById(id);
     async function go(path) {
-      $("msg").textContent = "…";
-      const r = await fetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: $("email").value.trim(), password: $("pass").value })
-      });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok && d.token) {
-        const rawNext = new URLSearchParams(location.search).get("next") || "/play";
-        const safeNext = (rawNext.startsWith("/") && !rawNext.startsWith("//")) ? rawNext : "/play";
-        location.href = safeNext;
+      const email = $("email").value.trim(), password = $("pass").value;
+      if (!email || !email.includes("@")) { $("msg").className = ""; $("msg").textContent = "Укажите корректный email"; $("email").focus(); return; }
+      if (password.length < 6) { $("msg").className = ""; $("msg").textContent = "Пароль должен быть не короче 6 символов"; $("pass").focus(); return; }
+      $("login").disabled = true; $("register").disabled = true;
+      $("msg").className = "wait"; $("msg").textContent = "Подождите…";
+      try {
+        const r = await fetch(path, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.token) {
+          const rawNext = new URLSearchParams(location.search).get("next") || "/play";
+          const safeNext = (rawNext.startsWith("/") && !rawNext.startsWith("//")) ? rawNext : "/play";
+          location.href = safeNext;
+          return;
+        }
+        $("msg").className = ""; $("msg").textContent = d.detail || "Ошибка входа";
+      } catch (e) {
+        $("msg").className = ""; $("msg").textContent = "Не удалось связаться с сервером";
+      } finally {
+        $("login").disabled = false; $("register").disabled = false;
       }
-      else { $("msg").textContent = d.detail || "Ошибка"; }
     }
     $("login").onclick = () => go("/auth/login");
     $("register").onclick = () => go("/auth/register");
+    $("email").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pass").focus(); });
     $("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") go("/auth/login"); });
   </script>
 </body>

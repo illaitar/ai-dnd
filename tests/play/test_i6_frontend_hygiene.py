@@ -28,6 +28,33 @@ def test_play_html_frontend_hygiene():
     assert "$('coins').textContent=r.coins" not in html_src
     # reactLive is allowed during dialogue mode too
     assert "if(mode!=='explore'||LIVEBUSY)return;" not in html_src
+    # U1: leaving magic view stops the candle melt timer
+    assert "VIEW==='magic'&&name!=='magic'" in html_src and "stopMelt()" in html_src
+    # U2: renderBag syncs visible left-column inventory (#invlist)
+    assert "renderInv();" in html_src.split("function renderBag()")[1].split("}")[0]
+    # U3: NPC card offers a direct talk CTA and Escape closes open overlays
+    assert "talkFromCard(" in html_src
+    assert "'newworldwrap','npcwrap','mktwrap','parchwrap','invwrap','fatwrap'" in html_src
+    # U4: viewback visible in journal mode too
+    assert "body.view-journal #viewback" in html_src
+    # U5: dynamic weather element (no hardcoded <span>дождь</span>) and custom new-world modal
+    assert "<span>дождь</span>" not in html_src
+    assert 'id="weather"' in html_src
+    assert 'id="newworldwrap"' in html_src
+    # U6-U7: bounded locard + responsive mobile layout + pointer events for map panning
+    assert "max-height:30vh" in html_src
+    assert "@media (max-width:960px)" in html_src
+    assert "pointerdown" in html_src
+    # U9: safe dataset quoting for watch fight action
+    assert "freeAct('нападаю на '+this.dataset.nm)" in html_src
+
+
+def test_landing_and_login_share_revachol_palette():
+    for fname in ("landing.html", "login.html"):
+        src = (WEB_DIR / fname).read_text(encoding="utf-8")
+        assert "--bg:#0e1413" in src
+        assert "--gold:#c9a24e" in src
+        assert "/static/style.css" not in src
 
 
 def test_citydebug_html_has_esc_helper():

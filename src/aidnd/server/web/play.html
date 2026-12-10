@@ -21,19 +21,32 @@
     --parch:#eadfc4 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.013 0.017' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.27 0 0 0 0 0.14 0 0 0 0.16 0'/%3E%3C/filter%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.23 0 0 0 0 0.19 0 0 0 0 0.13 0 0 0 0.14 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23s)'/%3E%3Crect width='320' height='320' filter='url(%23g)'/%3E%3C/svg%3E");
   }
   *{box-sizing:border-box}
+  :focus-visible{outline:2px solid var(--gold-dim);outline-offset:2px}
   html,body{height:100%}
   body{margin:0;color:var(--ink);font:14px/1.5 var(--sans);overflow:hidden;
     background:
       radial-gradient(130% 100% at 12% -8%, #1b2726 0%, transparent 55%),
       radial-gradient(120% 120% at 100% 108%, #14201d 0%, transparent 60%),
       var(--bg)}
-  .top{height:46px;display:flex;align-items:center;gap:14px;padding:0 18px;
-    border-bottom:1px solid var(--line);background:var(--panel)}
-  .brand{font:600 15px var(--serif);letter-spacing:.02em;color:var(--gold)}
-  .loc{color:var(--dim);font-size:13px;display:flex;align-items:center;gap:7px}
-  .loc b{color:var(--ink);font-weight:500}
+  .top{min-height:46px;display:flex;align-items:center;gap:12px;padding:6px 16px;
+    border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+  .brand{font:600 15px var(--serif);letter-spacing:.02em;color:var(--gold);text-decoration:none}
+  .loc{color:var(--dim);font-size:13px;display:flex;align-items:center;gap:7px;min-width:0}
+  .loc b{color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
   .loc .sep{color:var(--faint)}
-  .top .right{margin-left:auto;display:flex;gap:16px;color:var(--dim);font-size:12.5px}
+  .top .right{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--dim);font-size:12.5px;flex-wrap:wrap}
+  .vitals{display:flex;align-items:center;gap:12px}
+  .navgrp{display:flex;align-items:center;gap:4px;padding-left:10px;border-left:1px solid var(--line)}
+  .navbtn{background:transparent;border:1px solid transparent;border-radius:7px;color:var(--dim);
+    font:500 12px var(--sans);padding:4px 9px;cursor:pointer;text-decoration:none;transition:.15s;white-space:nowrap}
+  .navbtn:hover{color:var(--ink);background:var(--panel2);border-color:var(--line)}
+  .navbtn.on{color:var(--gold);background:rgba(201,162,78,.12);border-color:var(--gold-dim)}
+  .navbtn.danger{color:var(--faint)}
+  .navbtn.danger:hover{color:var(--red);border-color:rgba(189,87,73,.5);background:rgba(189,87,73,.08)}
+  .mobtabs{display:none;background:var(--panel);border-bottom:1px solid var(--line);padding:6px 10px;gap:6px}
+  .mobtabs button{flex:1;padding:7px 8px;border-radius:8px;border:1px solid var(--line);
+    background:transparent;color:var(--dim);font:500 12.5px var(--sans);cursor:pointer;transition:.15s}
+  .mobtabs button.on{background:rgba(201,162,78,.14);border-color:var(--gold-dim);color:var(--gold)}
   /* the morph animates flex-grow only (a <number> — the most widely & smoothly animatable
      layout property; flex-basis/grid-template sticks mid-transition in some engines). Every
      column keeps flex-basis:0, so grow ratios alone set the split. */
@@ -84,10 +97,10 @@
   #viewback:hover{color:var(--gold);border-color:var(--gold-dim)}
   #viewback kbd{font-size:10px;color:var(--faint);border:1px solid var(--line2);border-radius:4px;
     padding:1px 5px;font-family:var(--sans)}
-  body.view-map #viewback,body.view-inv #viewback,body.view-magic #viewback{display:flex}
+  body.view-map #viewback,body.view-inv #viewback,body.view-magic #viewback,body.view-journal #viewback{display:flex}
   .cap{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);padding:11px 14px 6px}
   /* the map is an INSET viewport — a framed pane inside the card, not a full-bleed element */
-  .map{flex:1;position:relative;margin:4px 12px 8px;border:1px solid var(--line2);border-radius:10px;
+  .map{flex:1;min-height:200px;position:relative;margin:4px 12px 8px;border:1px solid var(--line2);border-radius:10px;
     background:#a9b878;overflow:hidden;
     box-shadow:inset 0 0 0 1px rgba(20,14,4,.35),inset 0 0 22px rgba(20,14,4,.28)}
   .map svg{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
@@ -203,7 +216,8 @@
   .kmark{fill:#f4eddb;font-weight:600;paint-order:stroke;stroke:#140d04;stroke-width:.7px;
     cursor:pointer;pointer-events:auto}
   .kmark:hover{fill:#ffe6a8}
-  .locard{margin:0 10px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+  .locard{margin:0 10px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);
+    max-height:30vh;overflow:auto;flex-shrink:0}
   .locard .nm{font:500 14px var(--serif);color:var(--gold)}
   .locard .kd{font-size:12px;color:var(--dim);margin-top:1px}
   .locard .desc{font-size:12.5px;color:var(--dim);margin-top:7px;line-height:1.55}
@@ -265,8 +279,13 @@
     border:1px solid var(--line2);color:var(--ink);cursor:pointer;transition:.15s}
   .chip:hover{border-color:var(--gold-dim);color:var(--gold)}
   .end{margin-top:14px;width:100%;padding:9px;border-radius:9px;background:transparent;
-    border:1px solid var(--line2);color:var(--dim);font:inherit;cursor:pointer}
+    border:1px solid var(--line2);color:var(--dim);font:inherit;cursor:pointer;transition:.15s}
   .end:hover{border-color:var(--red);color:var(--red)}
+  .npc-actions{display:flex;gap:8px;margin-top:14px}
+  .npc-actions .end{margin-top:0;flex:1}
+  .npc-actions .talkcta{flex:1.4;padding:9px 12px;border-radius:9px;border:0;background:var(--gold);
+    color:#1a1408;font:600 13.5px var(--sans);cursor:pointer;transition:.15s}
+  .npc-actions .talkcta:hover{filter:brightness(1.08)}
   .thread{flex:1;overflow:auto;padding:16px 20px}
   .msg{max-width:88%;margin:0 0 16px;animation:rise .28s ease}
   @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -407,14 +426,66 @@
   .candle.hot{color:#e0761f}.candle.crit{color:#c25450;font-weight:600}
   #fatwrap .fatbox{text-align:center;max-width:460px;padding:30px}
   .fatspark{font:600 24px var(--serif);color:#c98a4a;letter-spacing:.03em}
+  .confirmbox{width:min(420px,92vw);background:linear-gradient(168deg,var(--panel),var(--panel2));
+    border:1px solid var(--line2);border-radius:14px;padding:24px 26px;text-align:center;
+    box-shadow:0 24px 64px rgba(0,0,0,.6)}
+  .confirmbox h3{margin:0 0 10px;font:600 18px var(--serif);color:var(--gold)}
+  .confirmbox p{margin:0 0 20px;color:var(--dim);font-size:13.5px;line-height:1.55}
+  .confirmbox .cacts{display:flex;gap:10px;justify-content:center}
+  .confirmbox .cacts button{flex:1;padding:9px 14px;border-radius:9px;font:500 13px var(--sans);cursor:pointer;transition:.15s}
+  .confirmbox .ccancel{background:transparent;border:1px solid var(--line2);color:var(--ink)}
+  .confirmbox .ccancel:hover{border-color:var(--gold-dim);color:var(--gold)}
+  .confirmbox .cdanger{background:rgba(189,87,73,.16);border:1px solid var(--red);color:#f0a69c}
+  .confirmbox .cdanger:hover{background:rgba(189,87,73,.28)}
+  @media (max-width:960px){
+    body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+    .top{padding:6px 10px;gap:6px 10px}
+    .top .right{width:100%;margin-left:0;justify-content:space-between;gap:6px}
+    .navgrp{padding-left:0;border-left:0}
+    .mobtabs{display:flex}
+    .stage{flex:1;height:auto;min-height:0;padding:8px;gap:0}
+    .stage > .col{display:none;flex:1 1 100%!important;opacity:1!important;pointer-events:auto!important}
+    body.mob-chat .stage > .center{display:flex}
+    body.mob-map .stage > .left{display:flex}
+    body.mob-scene .stage > .right{display:flex}
+    .msg{max-width:96%}
+    #viewback{bottom:12px}
+  }
+  @media (max-width:820px){
+    #combat{flex-direction:column;padding:12px;gap:10px}
+    .cbright{flex:0 0 auto;max-height:42vh}
+  }
 </style>
 </head>
-<body class="view-explore">
+<body class="view-explore mob-chat">
 
 <div class="top">
-  <span class="brand">&#10022; AI-DnD</span>
-  <span class="loc"><b id="locname">Трактир</b><span class="sep">·</span><span id="locdist"></span></span>
-  <span class="right"><span id="clock">вечер, 19:40</span><span>дождь</span><span id="hp">&#9829; 18/18</span><span id="mana" title="мана" style="cursor:pointer;color:var(--gold)" onclick="openMagic()">&#10022; 12/14</span><span id="coins">12 зм</span><a title="начать новый мир — стереть прогресс и сгенерировать город заново" style="color:var(--faint);text-decoration:none;cursor:pointer" onclick="newWorld()">&#10227; новый мир</a><a title="Хроника — что я видел, слышал, делал" style="color:var(--faint);text-decoration:none;cursor:pointer" onclick="setView('journal')">&#10022; хроника</a><a id="dbglog" href="/api/play/debuglog?download=1" title="скачать подробный лог сессии для отладки" style="color:var(--faint);text-decoration:none;cursor:pointer" onclick="event.preventDefault();downloadLog()">&#8681; лог</a></span>
+  <a class="brand" href="/">&#10022; AI-DnD</a>
+  <span class="loc"><b id="locname">…</b><span class="sep">·</span><span id="locdist"></span></span>
+  <span class="right">
+    <span class="vitals">
+      <span id="clock">…</span>
+      <span id="weather"></span>
+      <span id="hp" title="здоровье">&#9829; —</span>
+      <span id="mana" title="мана (клик — круг чар)" style="cursor:pointer;color:var(--gold)" onclick="openMagic()">&#10022; —</span>
+      <span id="coins" title="монеты">—</span>
+    </span>
+    <span class="navgrp">
+      <button type="button" class="navbtn" data-v="map" onclick="setView('map')" title="развернуть карту">карта</button>
+      <button type="button" class="navbtn" data-v="inv" onclick="setView('inv')" title="сумка и вещи">сумка</button>
+      <button type="button" class="navbtn" data-v="magic" onclick="openMagic()" title="круг чар и гримуар">&#10022; чары</button>
+      <button type="button" class="navbtn" data-v="journal" onclick="setView('journal')" title="хроника дел">хроника</button>
+    </span>
+    <span class="navgrp">
+      <a id="dbglog" class="navbtn" href="/api/play/debuglog?download=1" title="скачать подробный лог сессии для отладки" onclick="event.preventDefault();downloadLog()">&#8681; лог</a>
+      <button type="button" class="navbtn danger" title="начать новый мир — стереть прогресс и сгенерировать город заново" onclick="newWorld()">&#10227; новый мир</button>
+    </span>
+  </span>
+</div>
+<div class="mobtabs" id="mobtabs">
+  <button type="button" data-mt="chat" class="on" onclick="setMobTab('chat')">Повествование</button>
+  <button type="button" data-mt="map" onclick="setMobTab('map')">Карта</button>
+  <button type="button" data-mt="scene" onclick="setMobTab('scene')">Сцена</button>
 </div>
 
 <div class="stage">
@@ -434,12 +505,12 @@
       <div class="legend" id="maplegend"></div>
       <div id="dicewrap"><div class="d20" id="d20box"></div><div class="dtxt" id="dtxt"></div></div>
       <div class="locard">
-        <div class="nm">Трактир</div><div class="kd">таверна</div>
+        <div class="nm">…</div><div class="kd"></div>
         <div class="desc">…</div>
       </div>
     </div>
     <div id="invpanel" class="workpanel">
-      <div class="cap">сумка <span id="invn" style="color:var(--gold)"></span></div>
+      <div class="cap">сумка <span id="invn" style="color:var(--gold)"></span><span onclick="setView('explore')" style="cursor:pointer;color:var(--faint);float:right">✕</span></div>
       <div class="invlist" id="invlist"></div>
     </div>
     <div id="magicpanel" class="workpanel">
@@ -534,7 +605,7 @@
   </div>
 </div>
 
-<div id="fatwrap" class="overlay hidden">
+<div id="fatwrap" class="overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="fatbox">
     <div class="fatspark">✦ Выброс</div>
     <div id="fattext" style="color:var(--dim);margin:16px 0 8px;font:15px/1.65 var(--serif)"></div>
@@ -542,6 +613,17 @@
     <button onclick="$('fatwrap').classList.add('hidden')" style="margin-top:24px;padding:10px 28px;
       border-radius:10px;border:1px solid var(--gold-dim);background:rgba(217,164,65,.12);color:var(--gold);
       font:600 13px var(--serif);cursor:pointer">отдышаться</button>
+  </div>
+</div>
+
+<div id="newworldwrap" class="overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
+  <div class="confirmbox">
+    <h3>&#10227; Начать новый мир?</h3>
+    <p>Текущий прогресс в этом городе будет стёрт, а улицы, дома и жители соберутся заново из пулов.</p>
+    <div class="cacts">
+      <button type="button" class="ccancel" onclick="$('newworldwrap').classList.add('hidden')">Отмена</button>
+      <button type="button" class="cdanger" onclick="confirmNewWorld()">Стереть и начать</button>
+    </div>
   </div>
 </div>
 
@@ -650,8 +732,18 @@ function morphTo(apply){
     if(inner){inner.style.transition='';inner.style.transform='';}
   }),340);
 }
+function setMobTab(tab){
+  document.body.classList.remove('mob-chat','mob-map','mob-scene');
+  document.body.classList.add('mob-'+tab);
+  document.querySelectorAll('#mobtabs button').forEach(b=>b.classList.toggle('on',b.dataset.mt===tab));
+  if(tab==='map'&&MAP)setTimeout(()=>{if(MAP)applyVB();},30);
+}
+function syncNavBtns(){
+  document.querySelectorAll('.navbtn[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===VIEW));
+}
 function setView(name){
   if(name===VIEW&&name!=='explore'&&name!=='dialogue')name='explore';  // re-trigger a focus toggles back
+  if(VIEW==='magic'&&name!=='magic'&&typeof stopMelt==='function')stopMelt();  // never leave candle burning off-screen
   morphTo(()=>{
     VIEW=name;
     document.body.classList.remove('view-explore','view-dialogue','view-map','view-inv','view-magic','view-journal');
@@ -659,13 +751,23 @@ function setView(name){
     const wp={inv:'invpanel',magic:'magicpanel',journal:'journalpanel'}[name]||'mapwrap';  // which work panel fills the left column
     ['mapwrap','invpanel','magicpanel','journalpanel'].forEach(id=>{const e=$(id);if(e)e.classList.toggle('on',id===wp);});
   });
+  syncNavBtns();
+  if(window.innerWidth<=960){
+    if(name==='map'||name==='inv'||name==='magic'||name==='journal')setMobTab('map');
+    else setMobTab('chat');
+  }
   if(MAP){Z=Math.min(MAXZ,Math.max(minZ(),Z));applyVB();      // режим сменил границы зума и аспект окна —
     setTimeout(()=>{if(MAP)applyVB();},370);}                 // пере-клампим сразу и после морфа
   if(name==='inv')refreshInv();
   if(name==='journal')renderJournal();
 }
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&(VIEW==='map'||VIEW==='inv'||VIEW==='magic'||VIEW==='journal')){setView('explore');e.preventDefault();}
+  if(e.key!=='Escape')return;
+  for(const id of ['newworldwrap','npcwrap','mktwrap','parchwrap','invwrap','fatwrap']){
+    const el=$(id);
+    if(el&&!el.classList.contains('hidden')){el.classList.add('hidden');e.preventDefault();return;}
+  }
+  if(VIEW==='map'||VIEW==='inv'||VIEW==='magic'||VIEW==='journal'){setView('explore');e.preventDefault();}
 });
 // freeform → view: a pure "show me my …" is UI navigation — morph instantly, no world tick,
 // no LLM round-trip. Any real action verb wins and falls through to the arbiter (which ticks).
@@ -896,11 +998,15 @@ async function goNow(){
 async function signAck(bid,record,to){await api('/api/play/sign_ack',{bid,record});if(record)refreshKeys();contMove(to);}
 async function contMove(to){PEND=to;await go();}
 (function(){const s=$('mapsvg');let drag=null;
-  s.addEventListener('mousedown',e=>{drag={x:e.clientX,y:e.clientY,cx:CX,cy:CY};PANNED=false;s.classList.add('drag');});
-  window.addEventListener('mousemove',e=>{if(!drag)return;const r=s.getBoundingClientRect(),[w,h]=viewWH();
-    if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>3)PANNED=true;
+  s.addEventListener('pointerdown',e=>{if(e.button&&e.button!==0)return;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx:CX,cy:CY};PANNED=false;s.classList.add('drag');
+    try{s.setPointerCapture(e.pointerId);}catch(_){}});
+  s.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const r=s.getBoundingClientRect(),[w,h]=viewWH();
+    if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)PANNED=true;
     CX=drag.cx-(e.clientX-drag.x)*w/r.width;CY=drag.cy-(e.clientY-drag.y)*h/r.height;applyVB();});
-  window.addEventListener('mouseup',()=>{if(drag){drag=null;s.classList.remove('drag');}});
+  const endDrag=e=>{if(drag&&drag.id===e.pointerId){drag=null;s.classList.remove('drag');}};
+  s.addEventListener('pointerup',endDrag);
+  s.addEventListener('pointercancel',endDrag);
   s.addEventListener('click',e=>{                       // клик: дом (по ID-карте) → его дверь; иначе дорога
     if(PANNED||e.target.closest('.knum'))return;
     const [wx,wy]=clientToWorld(e.clientX,e.clientY);
@@ -924,6 +1030,7 @@ function faceHtml(n){
 }
 function renderAmb(){
   const a=SCENE.ambient||{};
+  const wEl=$('weather');if(wEl)wEl.textContent=a.weather||'';
   const more=SCENE.here_more|0;
   const noneTx=(SCENE.enterable&&!SCENE.inside)?'люди — под крышей; войди, чтобы увидеть':'никого';
   $('amb').innerHTML=
@@ -939,8 +1046,8 @@ function renderAmb(){
 let LIVEBUSY=false;
 // ─── turn lock: while the world resolves a turn, further world actions are blocked ───
 let TURNS=0;
-function busyOn(){if(!TURNS++)document.body.classList.add('busy');}
-function busyOff(){TURNS=Math.max(0,TURNS-1);if(!TURNS)document.body.classList.remove('busy');}
+function busyOn(){if(!TURNS++){document.body.classList.add('busy');const s=$('send');if(s)s.disabled=true;}}
+function busyOff(){TURNS=Math.max(0,TURNS-1);if(!TURNS){document.body.classList.remove('busy');const s=$('send');if(s)s.disabled=false;}}
 const isBusy=()=>TURNS>0;
 async function asTurn(fn){          // one player action = one turn; re-entry ignored, not queued
   if(isBusy())return;
@@ -1035,8 +1142,9 @@ async function waitTurn(){await asTurn(async()=>{
   const el=thinkingMsg();
   try{applyWorld(await api('/api/play/live',{}));}finally{el.remove();}
 });}
-async function newWorld(){
-  if(!confirm('Начать НОВЫЙ мир? Текущий прогресс будет стёрт — город и жители сгенерируются заново (из тех же пулов).'))return;
+function newWorld(){$('newworldwrap').classList.remove('hidden');}
+async function confirmNewWorld(){
+  $('newworldwrap').classList.add('hidden');
   genShow('Стираем старый мир…',2);genWatch();    // стадии сборки — настоящие, с сервера
   try{
     await api('/api/play/newworld',{});           // wipe runtime
@@ -1094,6 +1202,7 @@ async function openNpcCard(id){
   $('npcwrap').classList.remove('hidden');
 }
 function closeNpcCard(){$('npcwrap').classList.add('hidden');}
+function talkFromCard(id){closeNpcCard();if(window.innerWidth<=960)setMobTab('chat');talk(id);}
 function renderNpcCard(d){
   const known=d.role&&d.role!=='кто-то из горожан';
   const initial=esc((d.name||'').trim().charAt(0)||'?');
@@ -1105,6 +1214,7 @@ function renderNpcCard(d){
   const hist=hasHist
     ?`<div class="known">${d.history.map(h=>`<div class="kn">${esc(h)}</div>`).join('')}</div>`
     :`<div class="kn" style="font-style:italic;color:var(--faint)">${d.acquainted?'пока нечего вспомнить':'ты ещё не знаком с этим человеком'}</div>`;
+  const canTalk=d.id&&SCENE.here.some(x=>x.id===d.id)&&cur!==d.id;
   $('npccard').innerHTML=`<div class="portrait">${portrait}<div class="frame"></div></div>
     <div class="who"><span class="name">${esc(d.name||'?')}</span>${known?`<span class="role">· ${esc(d.role)}</span>`:''}</div>
     <div class="meter"><span class="ml">тепло</span>${bar(affF,'var(--gold)')}<span class="mv">${Math.round(affF*100)}%</span></div>
@@ -1113,7 +1223,10 @@ function renderNpcCard(d){
     ${d.gnaw?`<div class="kn" style="color:var(--dim)">— его гложет: ${esc(d.gnaw)}</div>`:''}
     <div class="subcap">известно</div>
     ${hist}
-    <button class="end" onclick="closeNpcCard()">&#8592; назад</button>`;
+    <div class="npc-actions">
+      ${canTalk?`<button type="button" class="talkcta" data-nid="${esc(d.id)}" onclick="talkFromCard(this.dataset.nid)">Поговорить</button>`:''}
+      <button type="button" class="end" onclick="closeNpcCard()">&#8592; назад</button>
+    </div>`;
 }
 async function talk(id){await asTurn(()=>talkNow(id));}
 async function talkNow(id){
@@ -1245,6 +1358,7 @@ const qRU=q=>({crude:'грубый',plain:'простой',fine:'добротн�
 function renderBag(){
   $('bagn').textContent=INV.length?('· '+INV.length):'';
   $('bag').innerHTML=INV.length?INV.map(bagItem).join(''):'<div class="bagempty">пусто — обшарь ёмкости или закажи у мастера</div>';
+  renderInv();                                             // keep visible left-column inventory in sync on dialogue/offers
 }
 function bagItem(it){
   const worth=(it.worth_known?'':'~')+it.worth+' зм';
@@ -1352,7 +1466,7 @@ async function loadWares(){
   if(r.error||!(r.items&&r.items.length))return;
   setCoins(r.coins);
   push('sys',`<div class="subcap" style="margin-bottom:4px">на прилавке</div>
-    <div class="keys">${r.items.map(w=>`<span class="keychip" data-i="${w.id}" data-p="${w.price}"
+    <div class="keys">${r.items.map(w=>`<span class="keychip" data-i="${esc(w.id)}" data-p="${esc(w.price)}"
       onclick="buyItem(this.dataset.i,this.dataset.p)" title="${esc(w.kind)}">${esc(w.name)} · ${w.price} зм</span>`).join('')}</div>`);
 }
 async function buyItem(id,price){
@@ -1418,7 +1532,7 @@ function renderAds(){
   const news=(ADS.news||[]).map(n=>`<div class="ctw">&#8226; ${esc(n)}</div>`).join('');
   el.innerHTML+=`<div class="subcap" style="margin-top:10px">городская доска объявлений</div>`+news+
     ((ADS.ads||[]).map(a=>`<div class="boardjob"><b>${esc(a.giver_name)}</b>: ${esc(AD_KD[a.kind]||'сделать')} «${esc(a.want||a.target_name||'?')}»${a.steps>1?` <span class="ctw">(${a.steps} шага)</span>`:''} · ${a.reward_name?('вещь: '+esc(a.reward_name)):(a.reward+' зм')}
-      <button data-i="${a.id}" onclick="takeAd(this.dataset.i)">взяться</button></div>`).join('')
+      <button data-i="${esc(a.id)}" onclick="takeAd(this.dataset.i)">взяться</button></div>`).join('')
      ||'<div class="bagempty">на доске пусто</div>');
 }
 async function takeAd(id){
@@ -1433,7 +1547,7 @@ function renderWatch(w){
     <div class="acts" style="justify-content:center;margin-top:6px">
       <button onclick="surrender()">сдаться (${w.fine} зм)</button>
       <button onclick="watchFlee()">бежать</button>
-      <button onclick="freeAct('нападаю на ${esc(w.name)}')">драться</button></div></div>`);
+      <button data-nm="${esc(w.name)}" onclick="freeAct('нападаю на '+this.dataset.nm)">драться</button></div></div>`);
 }
 async function surrender(){applyWorld(await api('/api/play/surrender',{}));}
 async function watchFlee(){
@@ -1459,11 +1573,11 @@ function renderBoard(){
   const news=(BOARD.news||[]).map(n=>`<div class="ctw">&#8226; ${esc(n)}</div>`).join('');
   el.innerHTML+= `<div class="subcap" style="margin-top:10px">доска гильдии</div>`+rankline+news+
     ((BOARD.jobs||[]).map(j=>`<div class="boardjob">${esc(j.name)} — ${esc(j.foe)}&times;${j.n} (CR ${j.cr}) · ${j.reward} зм
-      <button data-i="${j.id}" data-l="${j.lair}" onclick="takeJob(this.dataset.i,this.dataset.l)">взяться</button></div>`).join('')
+      <button data-i="${esc(j.id)}" data-l="${esc(j.lair)}" onclick="takeJob(this.dataset.i,this.dataset.l)">взяться</button></div>`).join('')
      ||'<div class="bagempty">заказов нет — всё зачищено</div>')
    +`<div class="subcap" style="margin-top:10px">прошения</div>`
    +((BOARD.postings||[]).map(p=>`<div class="boardjob"><b>${esc(p.giver||'')}</b>: ${esc(p.title||'')} · ${p.reward} зм
-      <button data-i="${p.id}" onclick="takeJob(this.dataset.i)">взяться</button></div>`).join('')
+      <button data-i="${esc(p.id)}" onclick="takeJob(this.dataset.i)">взяться</button></div>`).join('')
      ||'<div class="bagempty">прошений нет</div>');
 }
 async function refreshBoard(){

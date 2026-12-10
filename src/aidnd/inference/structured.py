@@ -19,21 +19,37 @@ import json
 
 
 def _find_json(text: str) -> dict | None:
-    """Find the first balanced {...} in text."""
+    """Find the first balanced {...} in text, respecting JSON string literals and escapes."""
+    n = len(text)
     start = text.find("{")
     while start != -1:
         depth = 0
-        for i in range(start, len(text)):
+        in_str = False
+        esc = False
+        for i in range(start, n):
             c = text[i]
-            if c == "{":
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    in_str = False
+                continue
+            if c == '"':
+                in_str = True
+            elif c == "{":
                 depth += 1
             elif c == "}":
                 depth -= 1
                 if depth == 0:
                     try:
-                        return json.loads(text[start:i + 1])
+                        obj = json.loads(text[start:i + 1])
+                        if isinstance(obj, dict):
+                            return obj
                     except json.JSONDecodeError:
                         break
+                    break
         start = text.find("{", start + 1)
     return None
 
@@ -90,10 +106,16 @@ _ACTION_SYNONYMS = {
 
 def _snap_enum(val, enum: list):
     """Snap value to nearest enum member (downstream validation, main §6.3)."""
-    s = str(val).lower()
+    s = str(val if val is not None else "").strip().lower()
+    if not s:
+        return enum[0]
     for e in enum:
-        if e == s or e in s or s in e:
+        if e == s:
             return e
+    if len(s) >= 2:
+        for e in enum:
+            if e in s or s in e:
+                return e
     for key, target in _ACTION_SYNONYMS.items():
         if key in s and target in enum:
             return target

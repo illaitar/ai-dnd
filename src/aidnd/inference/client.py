@@ -42,6 +42,10 @@ except ModuleNotFoundError:         # no httpx → any call() fails with LLMUnav
 class OllamaError(Exception):
     """Any problem communicating with Ollama server (or httpx not installed)."""
 
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
 
 class LLMUnavailable(Exception):
     """Model unavailable (no backend/network/httpx) — after all retries. Caught at server
@@ -236,16 +240,25 @@ class ModelManager:
         self._trace.append({"role": role, "model": model, "t": _perf_counter()})
         if len(self._trace) > 200:
             self._trace = self._trace[-100:]
-        if self.on_call is not None:                     # user limit tick — one per logical call
-            try:
-                self.on_call(role, model)
-            except Exception:
-                pass
         last: Exception | None = None
         for attempt in range(self.RETRIES):
             try:
-                return backend.chat(model, messages, schema=schema, options=options,
-                                     on_token=on_token, think=think)
+                res = backend.chat(model, messages, schema=schema, options=options,
+                                   on_token=on_token, think=think)
+                if self.on_call is not None:             # charge quota on successful logical call
+                    try:
+                        self.on_call(role, model)
+                    except Exception:                    # noqa: BLE001
+                        pass
+                return res
+            except LLMBadOutput:
+                raise
+            except OllamaError as exc:
+                last = exc
+                if not exc.retryable:
+                    break
+                if attempt + 1 < self.RETRIES:
+                    time.sleep(0.5 * (attempt + 1))
             except Exception as exc:                     # network/server/timeout → retry
                 last = exc
                 if attempt + 1 < self.RETRIES:

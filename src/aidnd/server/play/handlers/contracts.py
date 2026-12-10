@@ -19,7 +19,7 @@ from aidnd.server.play.engine.core import (
     router,
 )
 from aidnd.server.play.engine.worldbuild.assembly import _play
-from aidnd.server.play.mechanics.contracts import _ct_cur, _ct_steps, _step_desc
+from aidnd.server.play.mechanics.contracts import _ct_cur, _ct_steps
 
 
 def _w():
@@ -65,10 +65,12 @@ def _accept_contract(cid: str, ct: dict) -> str | None:
     if ct.get("src") == "sift":
         data["arc"] = {"beat": "active"}
     store.save_contract(wid, cid, "active", data)
-    note = None
-    if ct.get("kind") == "deliver" and ct.get("deliver_item"):
-        store.inv_move(wid, ct["deliver_item"], "pc")
-        note = f"«{ct['want']}» ложится в твою сумку — доставь по адресу."
+    handed = []
+    for st_step in _ct_steps(ct):
+        if st_step.get("kind") == "deliver" and st_step.get("deliver_item"):
+            store.inv_move(wid, st_step["deliver_item"], "pc")
+            handed.append(f"«{st_step.get('want') or ct.get('want') or 'посылка'}»")
+    note = f"{', '.join(handed)} ложится в твою сумку — доставь по адресу." if handed else None
     summary = _accept_summary(ct)
     _pc_remember(summary, 0.6, about=[ct["giver"]])
     from aidnd.server.play.engine.journal import j_beat
@@ -90,11 +92,8 @@ async def ad_take(request: Request):
     ct = next((c for c in store.contracts(wid, "board") if c["id"] == aid), None)
     if not ct:
         return {"error": "этого объявления уже нет"}
-    store.save_contract(
-        wid, aid, "active", {k: v for k, v in ct.items() if k not in ("id", "status")}
-    )
-    _pc_remember(f"взял с городской доски: {_step_desc(_ct_cur(ct))}", 0.4)
-    return {"taken": True}
+    note = _accept_contract(aid, ct)
+    return {"taken": True, "note": note}
 
 
 @router.post("/api/play/contract_accept")

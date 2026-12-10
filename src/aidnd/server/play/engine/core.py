@@ -532,8 +532,18 @@ def _trim_text(text: str, limit: int) -> str:
     return base + "…"
 
 
-_HAIR_NOUN_HINTS = ("волос", "кос", "кудр", "пряд", "лыс", "бород", "бри", "чуб", "седин")
+_HAIR_NOUN_HINTS = (
+    "волос", "кос", "кудр", "пряд", "лыс", "бород", "бри", "чуб", "седин",
+    "вихор", "вихр", "хвост", "пучок", "пучк", "челк", "чёлк",
+)
 _FACE_NOUN_HINTS = ("лиц", "глаз", "нос", "скул", "щек", "щёк", "подбород", "лоб", "губ", "усы", "бород")
+_BUILD_RU = {
+    "slight": "худощавого сложения",
+    "lean": "сухощавого сложения",
+    "average": "обычного сложения",
+    "broad": "широкого сложения",
+    "heavy": "грузного сложения",
+}
 
 
 def _scene_descriptors(people, pids) -> dict:
@@ -559,7 +569,9 @@ def _scene_descriptors(people, pids) -> dict:
             c = str(raw).split(",")[0].strip().lower() if raw and str(raw).strip() else ""
             if not c:
                 continue
-            if kind == "hair" and not any(h in c for h in _HAIR_NOUN_HINTS) and "усы" not in c.split():
+            if kind == "build":
+                c = _BUILD_RU.get(c, c)
+            elif kind == "hair" and not any(h in c for h in _HAIR_NOUN_HINTS) and "усы" not in c.split():
                 c = f"{c} волосы"
             elif kind == "face" and not any(h in c for h in _FACE_NOUN_HINTS):
                 c = f"{c} лицо"

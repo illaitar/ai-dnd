@@ -41,6 +41,7 @@ from aidnd.server.play.engine.core import (
     _phase,
     _tokens_ru,
     _topics_for,
+    _trim_text,
 )
 from aidnd.server.play.engine.sound import room_center
 from aidnd.server.play.mechanics.items import _pc_coins
@@ -413,7 +414,7 @@ def _apply_actor_turn(pid: str, d: dict, order: list, people: dict, w, lv: dict,
         if isinstance(a, dict) and a.get("tool") == "say" and str(a.get("text") or "").strip():
             tgt = str(a.get("to") or "")
             tid = (w.aliases or {}).get(tgt.strip().lower(), tgt)
-            txt = str(a["text"])[:180]
+            txt = _trim_text(str(a["text"]), 180)
             if not say_ok(txt):
                 continue
             said = True

@@ -103,6 +103,9 @@ def _attempt(intent: dict, sc: dict) -> dict:
     if verb == "attack" and not npc:
         return ff._brandish(str(intent.get("_text") or detail or ""), people, crof, loc, out)
     if verb == "take":
+        if ff._try_tavern_meal(str(intent.get("_text") or detail or ""), out):
+            out["refresh"] = True
+            return out
         out["narr"].append("Этого здесь нет — брать нечего.")
         out["fail"] = True
         return out

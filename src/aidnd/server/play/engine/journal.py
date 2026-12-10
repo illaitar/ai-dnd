@@ -55,10 +55,18 @@ def _facts_ru(beat: str, f: dict) -> str:
         return (f"ко мне обратился(лась) {f.get('giver_name', 'кто-то')}{role}{app}; "
                 f"его(её) просьба: {f.get('pitch', '')}")
     if beat == "accept":
-        where = f", место: {f['where']}" if f.get("where") else ""
         what = f.get("want") or f.get("what") or f.get("target_name") or "поручение"
+        raw_where = str(f.get("where") or "").strip()
+        if not raw_where or raw_where == what or raw_where in (f"человек: {what}", f"место: {what}"):
+            where = ""
+        elif raw_where.startswith(("человек:", "место:", "вручить:")):
+            where = f" ({raw_where})"
+        else:
+            where = f", место: {raw_where}"
+        rw = f.get("reward")
+        reward_txt = f"{rw} зм" if isinstance(rw, (int, float)) and rw > 0 else str(rw or "?")
         return (f"я согласился взяться за дело для {f.get('giver_name', 'заказчика')}: "
-                f"{what}{where}; награда: {f.get('reward', '?')}")
+                f"{what}{where}; награда: {reward_txt}")
     if beat == "step":
         return (f"я выполнил шаг ({f.get('step_narr', '')}); осталось: {f.get('next', '')} "
                 f"— шаг {f.get('n', '?')} из {f.get('total', '?')}")

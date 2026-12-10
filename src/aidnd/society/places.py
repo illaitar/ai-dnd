@@ -41,11 +41,11 @@ class PlaceKind:
 
 # ── PLACE CATALOG (edit here) ──
 PLACES: list[PlaceKind] = [
-    PlaceKind("home", "дом", sates={"fatigue": 0.16, "comfort": 0.07},
+    PlaceKind("home", "дом", sates={"fatigue": 0.16, "comfort": 0.07, "hunger": 0.09},
               window={"morning": 0.5, "day": 0.25, "evening": 0.75, "night": 1.0},
-              likes={"sociability": -0.8}),                 # introvert drawn home
-    PlaceKind("work", "работа", sates={"wealth": 0.13, "purpose": 0.08},
-              window={"morning": 1.0, "day": 1.0, "evening": 0.2, "night": 0.03},
+              likes={"sociability": -0.8}),                 # introvert drawn home (can eat modest food at home)
+    PlaceKind("work", "работа", sates={"wealth": 0.16, "purpose": 0.12},
+              window={"morning": 1.15, "day": 1.25, "evening": 0.25, "night": 0.03},
               likes={"ambition": 0.6, "lawful": 0.4}, gate="job"),
     PlaceKind("appointment", "встреча по уговору",
               sates={"purpose": 0.3, "social": 0.15},
@@ -69,7 +69,7 @@ PLACES: list[PlaceKind] = [
     PlaceKind("patrol", "дозор", sates={"purpose": 0.14, "wealth": 0.04},
               window={"morning": 0.7, "day": 1.0, "evening": 0.9, "night": 0.55},
               likes={"lawful": 0.6, "bravery": 0.4}, gate="guard", mobile=True),
-    PlaceKind("prowl", "промысел", sates={"wealth": 0.13, "novelty": 0.08},
+    PlaceKind("prowl", "промысел", sates={"wealth": 0.13, "novelty": 0.08, "purpose": 0.08},
               window={"morning": 0.3, "day": 0.5, "evening": 0.85, "night": 1.0},
               likes={"greed": 0.7, "malice": 0.6, "honesty": -0.7}, gate="rogue", mobile=True),
 ]

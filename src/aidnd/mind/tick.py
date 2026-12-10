@@ -17,7 +17,7 @@ from .model import EMOTIONS, NEEDS, NpcState, Scene
 
 _NEED_RATE = {"fatigue": 0.015, "hunger": 0.02, "social": 0.012, "purpose": 0.01,
               "wealth": 0.006, "comfort": 0.008, "novelty": 0.014}
-_HALFLIFE = {"anger": 6.0, "fear": 4.0, "joy": 8.0, "distress": 36.0}   # in ticks
+_HALFLIFE = {"anger": 6.0, "fear": 4.0, "joy": 8.0, "distress": 36.0, "disgust": 8.0}   # in ticks
 
 
 def _decay_needs(state: NpcState) -> None:
@@ -49,10 +49,11 @@ def advance(state: NpcState, scene: Scene, ticks: int = 1, stim: dict | None = N
 
 
 # ── appraisal: measurement vector → emotion deltas (fixed function, small "table") ──
-def appraise(state: NpcState, dims: dict, source: str | None = None) -> dict:
+def appraise(state: NpcState, dims: dict, source: str | None = None, *, passive: bool = False) -> dict:
     """dims: goal_impact[-1..1], intent(deliberate?), desert[-1..1], harm[0..1], control[0..1],
     norm[-1..1], revulsion[0..1]. Updates emotion channels (×gain from traits) + targeted anger
-    reduction when norm>0."""
+    reduction when norm>0. When passive=True (co-presence read), relaxes smoothly toward a bounded
+    impression plateau instead of accumulating to 1.0 every tick."""
     gi = float(dims.get("goal_impact", 0.0))
     desert = float(dims.get("desert", 0.0))
     harm = float(dims.get("harm", 0.0))
@@ -67,12 +68,22 @@ def appraise(state: NpcState, dims: dict, source: str | None = None) -> dict:
         "fear": harm * (1 - control),
         "disgust": max(0.0, rev),
     }
+    _passive_cap = {"joy": 0.45, "distress": 0.55, "anger": 0.50, "fear": 0.65, "disgust": 0.80}
     for e, d in delta.items():
         if d <= 0:
             continue
-        state.emotion[e] = max(0.0, min(1.0, state.emotion.get(e, 0.0) + d * state.emotion_gain(e)))
-        if source:
-            state.emotion_target[e] = source
+        cur = state.emotion.get(e, 0.0)
+        gain_d = d * state.emotion_gain(e)
+        if passive:
+            target = min(_passive_cap.get(e, 0.6), gain_d)
+            if cur < target:
+                state.emotion[e] = cur + (target - cur) * 0.55
+                if source:
+                    state.emotion_target[e] = source
+        else:
+            state.emotion[e] = max(0.0, min(1.0, cur + gain_d))
+            if source:
+                state.emotion_target[e] = source
     if norm > 0 and source and state.emotion.get("anger", 0.0) > 0:   # insult resolved — targeted
         state.emotion["anger"] = max(0.0, state.emotion["anger"] - norm * 0.6)
     return {"emotion": {k: round(v, 2) for k, v in state.emotion.items()}}

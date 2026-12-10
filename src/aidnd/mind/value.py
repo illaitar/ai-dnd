@@ -82,11 +82,9 @@ def self_regard(state) -> float:
 
 def perceived_pwin(att, deff, state) -> float:
     """The DECISION's estimate of a fight, biased by self_regard around the TRUE pwin.
-    bias = 1 + sr_span·(self_regard−0.5): a braggart inflates own power and discounts the foe
-    (and so also under-weights the risk of losing, since the same estimate feeds selfrisk); a meek
-    one inverts it. At self_regard 0.5 the bias is 1.0 and perceived == pwin. The TRUE pwin
-    (threat-danger, combat.py) is untouched — only this estimate bends (§3c/§4.5/§5C)."""
-    bias = 1.0 + BRAIN["sr_span"] * (self_regard(state) - 0.5)
+    bias = clamp(1 + sr_span·(self_regard−0.5), 0.55, 1.45): realistic over-/under-confidence
+    without suicidal 7x distortion at extreme traits."""
+    bias = _clamp(1.0 + BRAIN["sr_span"] * (self_regard(state) - 0.5), 0.55, 1.45)
     own = att.power * bias
     opp = deff.power * (2.0 - bias)
     return _clamp(own / (own + opp + 1e-9), 0.02, 0.98)
@@ -99,7 +97,8 @@ def hostility(state, me, b) -> float:
         return pwin(b, me)
     rel = state.relationships.get(b.id) or {}
     h = float(rel.get("fear", 0.0))
-    if b.faction in ENEMY_FACTIONS and b.faction != me.faction:
+    bf = getattr(b, "faction", "") or ""
+    if (bf in ENEMY_FACTIONS or str(bf).startswith("шайка")) and bf != me.faction:
         h = max(h, pwin(b, me))
     if b.attacking and b.attacking != me.id:
         h *= 0.2                                  # enemy occupied with other — direct threat to me is low (gives protection, not flight)
@@ -169,16 +168,26 @@ def _approach(a, target_place, me, world):
     return None
 
 
+def _social_valence(state, other) -> float:
+    rel = state.relationships.get(other.id)
+    if rel is not None:
+        return float(rel.get("affinity", 0.0))
+    from .appraisal import _race_rel, impression
+
+    return float(impression(state, other, _race_rel()).valence)
+
+
 def _proxemics(a, state, world, percept, me) -> float:
-    """Social distance pull for a move: Σ affinity(other) × proximity(dest, other), over everyone
-    in the scene (present + nearby, excluding me). Disliked other (affinity<0) near the destination
-    lowers utility (avoid them); liked other near the destination raises it (approach them). Scaled
-    small (BAL['proxemics']) so it nudges positioning without overriding needs/safety terms."""
+    """Social distance pull for a move: Σ valence(other) × (proximity(dest, other) − proximity(here, other)),
+    over everyone in the scene (present + nearby, excluding me). Moving AWAY from a disliked other
+    (including an un-seeded player beggar via impression.valence) yields a POSITIVE comfort gain;
+    moving CLOSER yields a negative cost. Scaled by BAL['proxemics']."""
     if a.kind != "move":
         return 0.0
     others = [b for b in (percept.present + percept.nearby) if b.id != me.id]
     social = sum(
-        state.relationships.get(b.id, {}).get("affinity", 0.0) * proximity(world.dist(a.to, b.place))
+        _social_valence(state, b)
+        * (proximity(world.dist(a.to, b.place)) - proximity(world.dist(me.place, b.place)))
         for b in others
     )
     return BAL["proxemics"] * social
@@ -275,10 +284,12 @@ def _u_safe(a, g, state, world, percept, me) -> float:
     if a.kind == "move":
         d0, d1 = world.dist(me.place, tb.place), world.dist(a.to, tb.place)
         gain = proximity(d0) - proximity(d1)            # >0 if I'm fleeing
-        return pay * (BAL["flee_base"] + BAL["flee_gain"] * gain) - _eff(a) - _risk(a, world, state)
+        flee_scale = 1.2 - 0.5 * T(state, "bravery")    # timid flees harder; brave holds ground
+        return pay * (BAL["flee_base"] + BAL["flee_gain"] * gain) * flee_scale - _eff(a) - _risk(a, world, state)
     if a.kind == "attack" and a.target == g.target and me.place == tb.place:
         pw = pwin(me, tb)
-        return pw * pay - (1 - pw) * pay * 1.2          # victory removes threat; defeat — harm
+        stand_scale = 0.7 + 1.2 * T(state, "bravery")
+        return (pw * pay - (1 - pw) * pay * 1.2) * stand_scale  # victory removes threat; defeat — harm
     if a.kind == "wait":
         return -pay * proximity(world.dist(me.place, tb.place)) * 0.3
     return -_eff(a)

@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-ENEMY_FACTIONS = {"monster", "bandit", "outlaw"}
+ENEMY_FACTIONS = {"monster", "bandit", "outlaw", "шайка-оврага"}
 
 
 @dataclass

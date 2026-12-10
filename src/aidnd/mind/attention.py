@@ -26,12 +26,13 @@ def _activity_of(state, gt: int, phase: str | None = None) -> str:
     so the 'drunk' arm is unreachable (knob kept for the set + the _activity= unit seam)."""
     ph = phase if phase is not None else _phase(gt)
     mode = getattr(state, "mode", "leisure")
-    if mode == "routine" and ph == "night":                        # abed at home in the dark
+    if (mode == "routine" or getattr(state, "at_home", False)) and ph == "night":   # abed at home in the dark
         return "asleep"
     if (mode == "threat" or state.emotion.get("fear", 0.0) >= 0.6  # frightened / on-guard / watchman
             or state.config.role == "стражник"):
         return "alert"
-    if mode == "converse" or getattr(state, "on_shift", 0.0) > 0.0:  # deep in talk / heads-down at bench
+    if (mode == "converse" or getattr(state, "in_convo", False)
+            or getattr(state, "on_shift", 0.0) > 0.0):  # deep in talk / heads-down at bench
         return "absorbed"
     return "alert"                                                  # up-and-about, ordinary watchfulness
 

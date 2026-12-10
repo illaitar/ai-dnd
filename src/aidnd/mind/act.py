@@ -18,7 +18,9 @@ import math
 from dataclasses import dataclass
 
 from .goals import propose_goals
-from .value import idle_floor, utility
+from .value import _proxemics, idle_floor, utility
+
+_ALCOHOL_HINTS = ("эль", "эля", "пив", "вин", "браг", "ром", "водк", "медовух", "самогон")
 
 SAY_ACTS = ("chat", "threat", "flatter", "ask", "counter", "accept")
 
@@ -57,10 +59,15 @@ def enumerate_actions(state, world, percept) -> list:
             acts.append(Action("say", target=b.id, say=sa))
         for it in me.carrying:
             acts.append(Action("give", target=b.id, item=it))
+    is_child = getattr(state.config, "role", "") == "дитя"
     for it in me.carrying:
+        if is_child and any(h in (it.name or "").lower() for h in _ALCOHOL_HINTS):
+            continue
         acts.append(Action("use", item=it))
     for it in world.ground.get(me.place, []):
         acts.append(Action("take", item=it))
+        if is_child and any(h in (it.name or "").lower() for h in _ALCOHOL_HINTS):
+            continue
         acts.append(Action("use", item=it))
     return acts
 
@@ -68,9 +75,10 @@ def enumerate_actions(state, world, percept) -> list:
 def score(state, world, percept) -> list:
     """Ranked list (action, goal, utility) across all pairs — best goal per action."""
     goals = propose_goals(state, world, percept)
+    me = percept.me
     out = []
     for a in enumerate_actions(state, world, percept):
-        best_g, best_u = None, idle_floor(a)
+        best_g, best_u = None, idle_floor(a) + _proxemics(a, state, world, percept, me)
         for g in goals:
             u = utility(a, g, state, world, percept)
             if u > best_u:

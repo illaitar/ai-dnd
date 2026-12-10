@@ -88,6 +88,8 @@ def propose_goals(state, world, percept) -> list:
     # Common citizen (honest/lawful) does not 'consider robbing' neighbor — goal does not arise.
     tr = state.config.traits
     predatory = tr.get("greed", 0.5) * (1 - tr.get("honesty", 0.5)) * (1 - 0.5 * tr.get("lawful", 0.5))
+    if state.needs.get("hunger", 0.0) >= 0.85 and state.needs.get("wealth", 0.0) >= 0.85:
+        predatory += 0.22 * (1.0 - 0.5 * tr.get("honesty", 0.5))   # acute desperation lowers the moral bar
     malice = tr.get("malice", 0.5)
     for b in percept.present + percept.nearby:
         if b.id == me.id or _is_ally(state, me, b):
@@ -96,6 +98,15 @@ def propose_goals(state, world, percept) -> list:
             goals.append(Goal("acquire", b.id, b.appearance))
         if malice > 0.6 and not b.down():                   # predation — separate goal, not from greed
             goals.append(Goal("harm", b.id, malice))
+
+    # Direct address from nearby speaker (e.g. player asked a question aloud) -> converse pull so
+    # someone actually answers instead of silently staring into a mug.
+    heard_from = getattr(state, "_heard_from", None)
+    if heard_from and heard_from != me.id:
+        hb = next((b for b in (percept.present + percept.nearby) if b.id == heard_from), None)
+        if hb is not None and not hb.down() and hostility(state, me, hb) <= 0.35:
+            socbl_h = tr.get("sociability", 0.5)
+            goals.append(Goal("converse", hb.id, min(1.0, 0.55 + 0.35 * socbl_h)))
 
     # social approach: talk to present — close social need THROUGH person (not resource).
     # Driven by sociability × social-need × (affinity + target's CHARISMA). Beauty (charisma) ≠ wealth (appearance).
@@ -137,4 +148,23 @@ def propose_goals(state, world, percept) -> list:
             peril = attacker.power / (b.hp + 1e-9)
             goals.append(Goal("protect", b.id, min(1.1, 0.5 + 0.3 * peril),
                               {"attacker": attacker.id}))
+
+    # civic/watch enforcement: a watchman or brave lawful citizen confronts an obvious killer/criminal
+    # who just outraged/enraged them instead of fleeing from a weaker offender.
+    is_enforcer = (
+        state.config.role == "стражник"
+        or (tr.get("lawful", 0.5) >= 0.75 and tr.get("bravery", 0.5) >= 0.65)
+    )
+    if is_enforcer:
+        ang_tgt = state.emotion_target.get("anger")
+        dis_tgt = state.emotion_target.get("disgust")
+        for b in percept.present:
+            if b.id == me.id or b.down() or _is_ally(state, me, b):
+                continue
+            outraged = (
+                (ang_tgt == b.id and state.emotion.get("anger", 0.0) >= 0.15)
+                or (dis_tgt == b.id and state.emotion.get("disgust", 0.0) >= 0.35)
+            )
+            if outraged:
+                goals.append(Goal("protect", me.id, 0.9, {"attacker": b.id}))
     return goals

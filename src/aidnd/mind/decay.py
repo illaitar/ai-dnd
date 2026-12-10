@@ -42,15 +42,18 @@ def decay_lazy(state: NpcState, now_gt: int) -> None:
         if state.emotion[e] <= base + 1e-3:
             state.emotion_target.pop(e, None)
 
-    # relationships — anchored SLOW (×vengefulness) → faint prior; unanchored LOOSE → 0
+    # relationships — anchored SLOW (×vengefulness for grudges, ×loyalty for friendships) → faint prior;
+    # unanchored LOOSE → 0
     veng = float(state.config.traits.get("vengefulness", 0.5))
+    loy = float(state.config.traits.get("loyalty", 0.5))
     for rel in state.relationships.values():
         if rel.get("anchored"):
-            hl = BRAIN["decay_rel_anchored_days"] * (1.0 + veng)          # §10 LOCKED
             aff = rel.get("affinity", 0.0)
+            scale = (1.0 + loy) if aff > 0 else (1.0 + veng)
+            hl = BRAIN["decay_rel_anchored_days"] * scale
             tgt = (1.0 if aff >= 0 else -1.0) * BRAIN["rel_faint_prior"] if aff else 0.0
             rel["affinity"] = _relax(aff, tgt, dt_days, hl)
-            rel["fear"] = _relax(rel.get("fear", 0.0), 0.0, dt_days, hl)
+            rel["fear"] = _relax(rel.get("fear", 0.0), 0.0, dt_days, BRAIN["decay_rel_anchored_days"] * (1.0 + veng))
             rel["trust"] = _relax(rel.get("trust", 0.0), 0.0, dt_days, hl)
         else:
             hl = BRAIN["decay_rel_loose_days"]

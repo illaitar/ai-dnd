@@ -68,7 +68,7 @@ def project_event(event: Event, witness_state: NpcState, perc: float,
     # ── VISCERAL ──────────────────────────────────────────────────────────────────────────────
     fear_prior = 0.0
     if event.actor:
-        fear_prior = float(witness_state.rel(event.actor).get("fear", 0.0))
+        fear_prior = float((witness_state.relationships.get(event.actor) or {}).get("fear", 0.0))
     viol_approval = max(0.0, float(morals.get("violence", 0.0)))
     harm = (event.physical_threat
             * (BRAIN["ev_harm_base"] + BRAIN["ev_harm_familiar"] * fear_prior)
@@ -83,10 +83,16 @@ def project_event(event: Event, witness_state: NpcState, perc: float,
         tag, axis = dom
         stance = float(morals.get(axis, 0.0))
         desert = stance
-        outrage = max(0.0, -stance) * event.intensity * perc
         if tag in taboos:
-            outrage *= BRAIN["ev_taboo_mult"]
-        approval = max(0.0, stance) * event.intensity * perc * BRAIN["ev_approval_k"]
+            # A personal taboo must trigger real moral outrage/anger even if the broad axis
+            # (e.g. morals.death for a stoic guard) happens to be neutral or slightly positive.
+            base_viol = max(0.35, -stance)
+            desert = min(stance, -base_viol)
+            outrage = base_viol * event.intensity * perc * BRAIN["ev_taboo_mult"]
+            approval = 0.0
+        else:
+            outrage = max(0.0, -stance) * event.intensity * perc
+            approval = max(0.0, stance) * event.intensity * perc * BRAIN["ev_approval_k"]
 
     goal_impact = -event.target_harm * care + approval
     control = BRAIN["ev_control_brave"] * float(traits.get("bravery", 0.5))
@@ -115,12 +121,18 @@ def project_event(event: Event, witness_state: NpcState, perc: float,
         "intent": True,                 # a witnessed act is deliberate
         "control": control,             # agency dampens fear/distress in appraise (0 for the victim)
     }
+    close_loss = bool(not is_victim and event.target and event.target_harm >= 0.5 and affinity_target >= 0.4)
+    bystander_aff = 0.0
+    if not is_victim and event.actor and (outrage > 0.0 or (event.target_harm > 0.0 and care > 0.0)):
+        sev = min(1.0, outrage + max(0.0, event.target_harm * care))
+        bystander_aff = -BRAIN["ev_rel_aff"] * sev
     rel = {
         "actor_fear": ((BRAIN["ev_victim_rel_fear"] if is_victim and event.physical_threat > 0.0
                         else harm * BRAIN["ev_rel_fear"]) if event.actor else 0.0),
+        "actor_aff": bystander_aff,
         "target_warmth": (BRAIN["ev_warmth"] * care
                           if event.target and event.target_harm <= 0.0 else 0.0),
-        "anchored": is_victim,
+        "anchored": is_victim or close_loss,
         # NEW (U1): the grudge affinity ceiling the raw block wrote by hand; applied in the apply loop
         "victim_affinity": (-BRAIN["ev_victim_aff"] if is_victim else None),
         # NEW: gates gift-warmth to the beneficiary only (was the apply-loop `w == event.target` check)
@@ -139,7 +151,7 @@ def _nudge(cur: float, want: float) -> float:
     return round(max(0.0, min(1.0, cur + max(-cap, min(cap, want - cur)))), 6)
 
 
-def _land(state, dims, rel, source=None, seed=None, feel=None) -> None:
+def _land(state, dims, rel, source=None, seed=None, feel=None, *, passive: bool = False) -> None:
     """THE apply sink (U2/U3). Every writer — the fan-out, co-presence, (U3) self-feeling — lands its
     already-projected `dims`/`rel` on ONE witness through here, so emotion/emotion_target/relationships
     are mutated in exactly one place. `dims` → tick.appraise (×emotion_gain); `rel` → the bystander/
@@ -157,11 +169,15 @@ def _land(state, dims, rel, source=None, seed=None, feel=None) -> None:
             state.emotion_target[channel] = source       # an emotion self-targets (channel = me)
         return
 
-    appraise(state, dims, source=source)
+    appraise(state, dims, source=source, passive=passive)
     if source:
         if rel.get("actor_fear", 0.0) > 0.0:
             r = state.rel(source)
             r["fear"] = max(r.get("fear", 0.0), rel["actor_fear"])
+            r["anchored"] = r.get("anchored", False) or rel.get("anchored", False)
+        if rel.get("actor_aff", 0.0) < 0.0:
+            r = state.rel(source)
+            r["affinity"] = max(-1.0, r.get("affinity", 0.0) + rel["actor_aff"])
             r["anchored"] = r.get("anchored", False) or rel.get("anchored", False)
         if rel.get("victim_affinity") is not None:               # the victim's anchored grudge (U1)
             r = state.rel(source)
@@ -182,24 +198,36 @@ def _land(state, dims, rel, source=None, seed=None, feel=None) -> None:
                 state.memory.add(remember, seed.get("clock", 0), importance=0.4, about=[source])
 
 
-def project_and_apply(event: Event, witnesses, perceive) -> None:
-    """Land one Event on every witness who perceived it — the fan-out (МОЗГ Inc2, spec §3b).
+_EVENT_MEMORY = {
+    "убийство": "видел(а) убийство прямо на своих глазах",
+    "насилие": "видел(а) жестокую драку и нападение",
+    "грабёж": "видел(а) открытый грабёж",
+    "воровство": "видел(а) кражу на своих глазах",
+    "кража": "видел(а) кражу на своих глазах",
+}
 
-    ``perceive(witness_state) -> perc[0..1]`` maps a witness to its perception tier weight from the
-    audibility/sight machinery (same-zone/co-present → 1.0, farther → ev_perc_l2/l3, unperceived →
-    0). For each perceiving witness (the actor never appraises its own act here): project the
-    signature, then land the PRE-gain ``dims``/``rel`` onto the witness through ``_land`` — the ONE
-    apply sink (tick.appraise, which multiplies each channel by the witness's ``emotion_gain``, then
-    the bystander relationship deltas: fear-of-actor (loose unless the witness IS the target →
-    anchored grudge), and, for a non-harmful act (a gift), warmth from the *beneficiary* toward the
-    *giver* (gratitude; bystanders unmoved)). Zero LLM — pure arithmetic per witness. Not every tick
-    carries an Event; cost is bounded to the co-present crowd of a real act."""
+
+def project_and_apply(event: Event, witnesses, perceive, *, clock: int = 0) -> None:
+    """Land one Event on every witness who perceived it — the fan-out (МОЗГ Inc2, spec §3b)."""
+    dom = _dominant(event.tags)
+    ev_line = _EVENT_MEMORY.get(dom[0]) if dom else None
     for w in witnesses:
         if event.actor and w.config.id == event.actor:
             continue
         perc = float(perceive(w) or 0.0)
         if perc <= 0.0:
             continue                                        # didn't hear/see → no delta at all
-        aff_t = float(w.rel(event.target).get("affinity", 0.0)) if event.target else 0.0
+        aff_t = (
+            float((w.relationships.get(event.target) or {}).get("affinity", 0.0))
+            if (event.target and event.target != w.config.id)
+            else 0.0
+        )
         out = project_event(event, w, perc, affinity_target=aff_t)
         _land(w, out["dims"], out["rel"], source=event.actor)
+        if ev_line and event.intensity >= 0.4 and w.config.id != event.target:
+            about = [x for x in (event.actor, event.target) if x]
+            recent = [m.text for m in w.memory.items[-4:]]
+            if not any(ev_line in t or (event.actor and event.actor in (m.about or []) and m.kind == "event")
+                       for m, t in zip(w.memory.items[-4:], recent)):
+                w.memory.add(ev_line, clock, min(0.95, 0.5 + 0.4 * event.intensity),
+                             kind="event", about=about)

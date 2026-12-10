@@ -27,6 +27,8 @@ from ..inference import LLMBadOutput
 from .act import score
 from .agenda import Agenda, Milestone
 from .appraisal import _race_rel, appraise_present
+from .brain import modulate_ranked
+from .modulators import modulators
 from .project import _land  # U3: feel/need self-events land through the one sink
 
 NEED_RU = {"fatigue": "усталость", "hunger": "голод", "social": "тяга к общению",
@@ -37,7 +39,8 @@ EMO_RU = {"anger": "гнев", "fear": "страх", "joy": "радость", "d
 TRAIT_RU = {"bravery": "храбрость", "greed": "жадность", "honesty": "честность",
             "curiosity": "любопытство", "pride": "гордость", "loyalty": "верность",
             "sociability": "общительность", "ambition": "амбиции", "lawful": "законопослушность",
-            "irritability": "вспыльчивость", "malice": "злонравие"}
+            "irritability": "вспыльчивость", "malice": "злонравие",
+            "empathy": "сочувствие", "vengefulness": "мстительность"}
 
 TOOLSPEC = """ДОСТУПНЫЕ ИНСТРУМЕНТЫ (верни последовательность — что делаешь ЭТОТ ход, по порядку):
   move   {"to": "<соседнее место>"}            — перейти в соседнее место (уйти по делам/подойти/убежать)
@@ -136,12 +139,35 @@ def build_prompt(state, world, percept, ctx: dict, prefs=None):
     me_sex = sexes.get(cfg.id)
     lines.append(f"ТЫ — {cfg.name}"
                  + (f", {me_sex}" if me_sex else "")
+                 + (f", раса: {cfg.race}" if getattr(cfg, "race", "человек") not in ("", "human", "человек") else "")
                  + f", {roles.get(cfg.id, cfg.role)}. HP {me.hp}/{me.max_hp}. "
                  "Говори о себе и спрягай глаголы СТРОГО в своём роде.")
     lines.append(f"Черты: {_traits_line(cfg.traits)}.")
+    wv = cfg.worldview or {}
+    wv_bits = []
+    faith = wv.get("faith")
+    deity = (faith.get("deity") if isinstance(faith, dict) else faith) or ""
+    if deity and deity != "нет":
+        wv_bits.append(f"вера: {deity}")
+    _mor_ru = {"violence": "насилие", "theft": "воровство", "death": "смерть",
+               "magic": "колдовство", "authority": "закон", "outsiders": "чужаки"}
+    for mk, mv in (wv.get("morals") or {}).items():
+        if abs(float(mv)) >= 0.25:
+            wv_bits.append(f"{_mor_ru.get(mk, mk)} {'претит' if mv < 0 else 'нипочём'}")
+    tabs = wv.get("taboos") or []
+    distinct_tabs = [t for t in tabs if t not in ("людоедство", "кровосмешение", "осквернение-мёртвых")]
+    if distinct_tabs:
+        wv_bits.append("табу: " + ", ".join(distinct_tabs[:3]))
+    if wv_bits:
+        lines.append("Мировоззрение: " + "; ".join(wv_bits) + ".")
     persona = ctx.get("personas", {}).get(cfg.id)  # rich persona from the pool: manner/quirk/aspirations
     if persona:
         lines.append(f"КТО ТЫ: {persona}")
+    act_ag = next((ag for ag in (getattr(state, "agendas", None) or [])
+                   if getattr(ag, "status", "active") == "active"), None)
+    if act_ag is not None:
+        cm = act_ag.current()
+        lines.append(f"ТВОЯ ДОЛГАЯ ЦЕЛЬ: {act_ag.summary}" + (f" (сейчас: {cm.desc})" if cm else "") + ".")
     lines.append(f"Нужды: {_needs_line(state.needs)}.")
     lines.append(f"Эмоции: {_emo_line(state.emotion, state.emotion_target)}.")
 
@@ -151,6 +177,9 @@ def build_prompt(state, world, percept, ctx: dict, prefs=None):
     lines.append(f"МЕСТО: {me.place}. {place_desc.get(me.place, '')}"
                  + (f" Ты сейчас — {my_zone}." if my_zone else ""))
     res = world.ground.get(me.place, [])
+    if cfg.role == "дитя":
+        from .act import _is_alcohol
+        res = [i for i in res if not _is_alcohol(i)]
     if res:
         lines.append("  Здесь можно воспользоваться: " + ", ".join(
             f"«{i.name}»" + (f" (закрывает: {NEED_RU.get(i.satisfies, i.satisfies)})" if i.satisfies else "")
@@ -200,14 +229,23 @@ def build_prompt(state, world, percept, ctx: dict, prefs=None):
     if percept.present:
         lines.append("")
         lines.append("РЯДОМ С ТОБОЙ (здесь же):")
+        my_race = getattr(cfg, "race", "человек")
         for b in percept.present:
             wealth = "богато одет" if b.appearance >= .6 else "прилично" if b.appearance >= .4 else "простак"
             st = "повержен" if b.down() else f"HP {b.hp}"
             act = last.get(b.id, "—")
             zb = zones.get(b.id)
             bsx = sexes.get(b.id)
+            surf_bits = []
+            if getattr(b, "race", "человек") not in ("", "human", my_race):
+                surf_bits.append(b.race)
+            if getattr(b, "squalor", 0.0) >= 0.5:
+                surf_bits.append("грязный/оборванный")
+            if b.armed():
+                surf_bits.append("вооружён")
+            extra_s = (", " + ", ".join(surf_bits)) if surf_bits else ""
             lines.append(f"  • {nm(b.id)} ({(bsx + ', ') if bsx else ''}{roles.get(b.id, '?')}, "
-                         f"{wealth}, {st}"
+                         f"{wealth}{extra_s}, {st}"
                          + (f", {zb}" if zb else "") + f"). "
                          f"Прошлый ход: {act}. Твоё отношение: {_rel_line(state, b.id)}.")
     if percept.nearby:
@@ -221,9 +259,24 @@ def build_prompt(state, world, percept, ctx: dict, prefs=None):
     if hist:
         lines.append("")
         lines.append("ТВОИ ПОСЛЕДНИЕ ДЕЙСТВИЯ: " + " → ".join(hist[-10:]) + ".")
-    notes = [m.text for m in state.memory.items if m.kind == "note"][-5:]
-    if notes:
-        lines.append("ТВОИ МЫСЛИ (память): " + "; ".join(notes) + ".")
+    present_ids = {b.id for b in percept.present}
+    mem_about_here = sorted(
+        (m for m in state.memory.items if set(m.about or ()) & present_ids),
+        key=lambda m: (m.importance, m.t),
+        reverse=True,
+    )[:3]
+    mem_recent = sorted(
+        state.memory.items[-25:],
+        key=lambda m: (m.importance, m.t),
+        reverse=True,
+    )[:4]
+    seen_m, mem_lines = set(), []
+    for m in mem_about_here + mem_recent:
+        if m.id not in seen_m:
+            seen_m.add(m.id)
+            mem_lines.append(m.text)
+    if mem_lines:
+        lines.append("ТВОЯ ПАМЯТЬ (важное и недавнее): " + "; ".join(mem_lines[:6]) + ".")
 
     market = [m for m in (ctx.get("market") or []) if m.get("pid") != cfg.id]
     if market:
@@ -237,8 +290,9 @@ def build_prompt(state, world, percept, ctx: dict, prefs=None):
         lines.append("ТВОИ ПОБУЖДЕНИЯ СЕЙЧАС (влечения просчитаны по твоей натуре и обстановке — по силе тяги):")
         for i, (lbl, goal, u) in enumerate(prefs, 1):
             lines.append(f"  {i}. {lbl}   [{goal}]   тяга {u:+.2f}")
-        lines.append("СЛЕДУЙ сильнейшему побуждению (возьми 1–2 из ВЕРХНИХ; можешь добавить реплику say). "
-                     "Не действуй вопреки списку — это твоя натура тянет тебя. Оформи выбор В ХАРАКТЕРЕ.")
+        lines.append("СЛЕДУЙ сильнейшему побуждению (возьми 1–2 из ВЕРХНИХ; можешь добавить реплику say"
+                     + (", особенно если рядом к тебе обратились с вопросом" if said else "")
+                     + "). Не действуй вопреки списку — это твоя натура тянет тебя. Оформи выбор В ХАРАКТЕРЕ.")
         lines.append('Формат ответа: {"think":"<мысль от первого лица>", "does":"<что делаешь, короткой '
                      'прозой>", "actions":[ {"tool":"...", ...}, ... ]}')
     return [{"role": "system", "content": _SYS}, {"role": "user", "content": "\n".join(lines)}]
@@ -269,12 +323,12 @@ def _ask(manager, messages, temperature: float, who: str) -> dict:
 
 
 def decide_hybrid(state, world, percept, manager, ctx: dict) -> dict:
-    """HYBRID: mechanical core provides ranked DRIVES (assertiveness/consistency), LLM
-    chooses from top IN CHARACTER, adds dialogue and DESCRIBES what it does/thinks."""
+    """HYBRID: mechanical core provides ranked DRIVES (modulated by urges/emotions via brain.py),
+    LLM chooses from top IN CHARACTER, adds dialogue and DESCRIBES what it does/thinks."""
     appraise_present(  # seeing them moves emotion/relationships FIRST (player never auto-seeded)
         state, world, percept, _race_rel(), skip_seed_id=ctx.get("player_id"),
     )
-    ranked = score(state, world, percept)
+    ranked = modulate_ranked(score(state, world, percept), modulators(state))
     prefs = [(a.label(), (g.kind if g else "idle"), u) for a, g, u in ranked[:5]]
     data = _ask(manager, build_prompt(state, world, percept, ctx, prefs=prefs), 0.55, state.config.id)
     if not isinstance(data.get("actions"), list) or not data["actions"]:
@@ -316,31 +370,65 @@ def plan_agenda(state, world, ctx: dict, manager) -> Agenda | None:
            f"{'богат' if b.appearance >= .6 else 'простой'})"
            for b in world.bodies.values() if b.id != cfg.id]
     mems = [m.text for m in state.memory.items][-8:]
+    role_ru = ctx.get("roles", {}).get(cfg.id, cfg.role)
+    child_note = (
+        "\nВАЖНО: персонаж — РЕБЁНОК (дитя). Его цель должна быть детской и безобидной "
+        "(подружиться, найти безделушку, помочь родным) — никакой мести, вышибал и поножовщины."
+        if role_ru == "дитя" else ""
+    )
     user = (
-        f"ПЕРСОНАЖ: {cfg.name}, {ctx.get('roles', {}).get(cfg.id, cfg.role)}.\n"
+        f"ПЕРСОНАЖ: {cfg.name}, {role_ru}.\n"
         f"Черты: {_traits_line(cfg.traits)}.\n"
         f"Нужды: {_needs_line(state.needs)}. Эмоции: {_emo_line(state.emotion, state.emotion_target)}.\n"
         f"Люди вокруг: {', '.join(who) or '—'}.\n"
-        f"Память: {'; '.join(mems) or '—'}.\n"
-        'Придумай агенду. Формат: {"summary":"...", "kind":"wealth|courtship|ambition|revenge|predation", '
+        f"Память: {'; '.join(mems) or '—'}.{child_note}\n"
+        'Придумай агенду. Для goal=need target ОБЯЗАТЕЛЬНО на английском (fatigue|hunger|social|purpose|wealth|comfort|novelty). '
+        'Формат: {"summary":"...", "kind":"wealth|courtship|ambition|revenge|predation", '
         '"importance":0.0-1.0, "milestones":[{"desc":"...", "goal":"need|affiliate|trade|acquire|harm", '
-        '"target":"<имя/нужда/место>", "meta":{"source":"<место>"}, "done":{...}}]}')
+        '"target":"<id/нужда/место>", "meta":{"source":"<место>"}, "done":{...}}]}')
     data = _ask(manager, [{"role": "system", "content": _PLAN_SYS},
                           {"role": "user", "content": user}], 0.8, f"агенда {cfg.id}")
     if not isinstance(data, dict) or not isinstance(data.get("milestones"), list) or not data["milestones"]:
         return None
+    _need_alias = {
+        "деньги": "wealth", "монеты": "wealth", "золото": "wealth", "заработок": "wealth",
+        "богатство": "wealth", "нажива": "wealth", "еда": "hunger", "голод": "hunger",
+        "пища": "hunger", "сон": "fatigue", "отдых": "fatigue", "усталость": "fatigue",
+        "общение": "social", "дело": "purpose", "работа": "purpose", "смысл": "purpose",
+        "уют": "comfort", "укрытие": "comfort", "дом": "comfort", "новизна": "novelty",
+    }
+    aliases = getattr(world, "aliases", None) or {}
+    names_rev = {str(v).lower(): k for k, v in (getattr(world, "names", None) or {}).items()}
+
+    def _norm_id(raw):
+        if not isinstance(raw, str):
+            return raw
+        low = raw.strip().lower()
+        if low in ("игрок", "чужак", "странник", "pc"):
+            return "pc"
+        return aliases.get(low) or names_rev.get(low) or raw
+
     ms = []
     for m in data["milestones"][:5]:
         if not isinstance(m, dict) or not m.get("goal"):
             continue
-        ms.append(Milestone(str(m.get("desc", ""))[:80], str(m["goal"]),
-                            m.get("target"), dict(m.get("meta") or {}),
-                            dict(m.get("done") or {"type": "never"})))
+        gkind = str(m["goal"])
+        tgt = m.get("target")
+        if gkind == "need" and isinstance(tgt, str):
+            tgt = _need_alias.get(tgt.strip().lower(), tgt)
+        elif gkind in ("affiliate", "trade", "acquire", "harm"):
+            tgt = _norm_id(tgt)
+        done = dict(m.get("done") or {"type": "never"})
+        if done.get("type") in ("affinity", "dead") and done.get("id"):
+            done["id"] = _norm_id(done["id"])
+        ms.append(Milestone(str(m.get("desc", ""))[:80], gkind,
+                            tgt, dict(m.get("meta") or {}), done))
     if not ms:
         return None
     imp = data.get("importance", 0.75)
+    imp_val = max(0.0, min(1.0, float(imp))) if isinstance(imp, (int, float)) else 0.75
     return Agenda(str(data.get("summary", "цель"))[:80], str(data.get("kind", "ambition")),
-                  float(imp) if isinstance(imp, (int, float)) else 0.75, ms)
+                  imp_val, ms)
 
 
 # ── tool sequence execution over the world ──
@@ -385,6 +473,7 @@ def apply_actions(actions, state, world, clock: int) -> list:
         Event,  # local: keep next to its use so ruff doesn't strip it (formatter runs)
     )
     me = world.bodies[state.config.id]
+    me.attacking = None
     log = []
     for a in actions:
         if not isinstance(a, dict):
@@ -402,6 +491,7 @@ def apply_actions(actions, state, world, clock: int) -> list:
         elif tool == "attack":
             tb = _find_body(world, a.get("target"))
             if tb and tb.place == me.place and not tb.down():
+                me.attacking = tb.id
                 tb.hp -= 6
                 if tb.hp <= 0:
                     tb.alive = False
@@ -469,8 +559,11 @@ def apply_actions(actions, state, world, clock: int) -> list:
             else:
                 log.append("know✗")
         elif tool == "use":
+            from .act import _is_alcohol
             it = _find_item(world.ground.get(me.place, []) + me.carrying, a.get("item"))
-            if it and it.satisfies and it.satisfies in state.needs:
+            if it and state.config.role == "дитя" and _is_alcohol(it):
+                log.append("use✗")
+            elif it and it.satisfies and it.satisfies in state.needs:
                 state.needs[it.satisfies] = max(0.0, state.needs[it.satisfies] - 0.6)
                 log.append(f"✳{it.name}")
             else:

@@ -34,7 +34,6 @@ def test_activity_of_takes_gt_and_phase():
 
 def test_greet_impulse_moved_logic_parity():
     from aidnd.mind.social import _greet_impulse
-
     from aidnd.mind.tunables import BRAIN
     assert _greet_impulse(0.9) == pytest.approx(BRAIN["greet_sociability_base"] * 0.4, abs=1e-6)
     assert _greet_impulse(0.4) == 0.0

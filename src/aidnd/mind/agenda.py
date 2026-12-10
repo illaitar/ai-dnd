@@ -53,7 +53,9 @@ class Agenda:
 
 def _wealth(state, world) -> float:
     b = world.bodies.get(state.config.id)
-    return sum(i.value for i in (b.loot + b.carrying)) if b else 0.0
+    if not b:
+        return 0.0
+    return sum((max(i.value, i.amount) if i.kind == "coin" else i.value) for i in (b.loot + b.carrying))
 
 
 def _met(cond: dict, state, world) -> bool:

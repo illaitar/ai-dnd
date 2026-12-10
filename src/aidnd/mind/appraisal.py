@@ -68,7 +68,9 @@ def _tier_a(observer: NpcState, other: Body) -> dict:
     honesty = t.get("honesty", 0.5)
     revulsion = pride * (1 - other.appearance) * other.squalor
     warmth = sociability * other.charisma
-    wary = (1 - bravery) * (1.0 if other.armed() else 0.0)
+    rel_o = observer.relationships.get(other.id) or {}
+    trusted_arm = rel_o.get("affinity", 0.0) > 0.2 or "стража" in (getattr(other, "marks", None) or ())
+    wary = (1 - bravery) * (1.0 if other.armed() else 0.0) * (0.15 if trusted_arm else 1.0)
     contempt = malice * (1 - honesty)
     return {"revulsion": revulsion, "warmth": warmth, "wary": wary, "contempt": contempt}
 
@@ -128,7 +130,7 @@ def appraise_present(state: NpcState, world, percept, race_rel: dict, skip_seed_
             seed = {"prior": imp.prior, "remember": imp.remember, "clock": clock, "once": True}
         # the flat presence read is the payload (a bare Event carries no appearance/armed/charisma →
         # would DESTROY the tier-a/b/c content); _land is the ONE sink for the mutation (§5-U2).
-        _land(state, imp.emo, rel={}, source=other.id, seed=seed)
+        _land(state, imp.emo, rel={}, source=other.id, seed=seed, passive=True)
 
 
 def impression(observer: NpcState, other: Body, race_rel: dict) -> Impression:
@@ -142,6 +144,7 @@ def impression(observer: NpcState, other: Body, race_rel: dict) -> Impression:
     valence = max(-1.0, min(1.0, _tier_c(observer, other, a, cult)))
     emo = {"revulsion": a["revulsion"], "harm": a["wary"], "desert": min(0.0, cult),
            "goal_impact": valence, "intent": False}
-    prior = {"affinity": valence, "fear": a["wary"], "trust": max(0.0, a["warmth"] - a["wary"])}
+    prior = {"affinity": valence, "fear": a["wary"], "trust": max(0.0, a["warmth"] - a["wary"]),
+             "anchored": False}
     remember = _remember(valence, other, a["revulsion"], cult)
     return Impression(valence=valence, emo=emo, prior=prior, remember=remember)

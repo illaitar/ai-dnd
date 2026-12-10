@@ -3,7 +3,6 @@ knob. PB splices it (PB.update(BRAIN)); decay/project/value read BRAIN directly.
 splice-guard replaces the four per-mirror sync tests (decay/project/feel_nudge/self_regard): if the
 splice ever drops or overrides a brain key, PB[k] != BRAIN[k] and this fails. Spec §4c/§5-U4/§10."""
 from aidnd.mind.tunables import BRAIN
-
 from aidnd.server.play.engine.session.config import PB
 
 

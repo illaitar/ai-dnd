@@ -14,6 +14,7 @@ inventory(world_id, holder) -> list : Fetch player's inventory (items + known pr
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -71,11 +72,37 @@ class WorldStore:
             # player journal «Хроника» — append-only capture at render moments (docs/.../player-journal-design.md)
             c.execute("CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                       "world_id INT, gt INT, kind TEXT, prov TEXT, refs TEXT, text TEXT)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_deeds_world ON deeds(world_id)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_journal_world ON journal(world_id)")
+            try:
+                c.execute("PRAGMA journal_mode=WAL")
+                c.execute("PRAGMA synchronous=NORMAL")
+            except sqlite3.Error:
+                pass
 
-    def _conn(self):
-        c = sqlite3.connect(self.path, timeout=30)
+    @contextlib.contextmanager
+    def _conn(self, *, immediate: bool = False):
+        c = sqlite3.connect(self.path, timeout=30, isolation_level=None if immediate else "")
         c.row_factory = sqlite3.Row
-        return c
+        try:
+            if immediate:
+                c.execute("BEGIN IMMEDIATE")
+            yield c
+            if immediate:
+                c.execute("COMMIT")
+            else:
+                c.commit()
+        except Exception:
+            if immediate:
+                try:
+                    c.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+            else:
+                c.rollback()
+            raise
+        finally:
+            c.close()
 
     def upsert_world(self, world_id: int, seed: int, key_buildings: int, river: bool,
                      walls: bool, segment=None) -> None:
@@ -141,7 +168,11 @@ class WorldStore:
         """Allocate new world to user. id/seed taken from MONOTONIC counter (flags[0]),
         not MAX(world_id): after permadeath user row deleted, MAX would reuse
         same id/seed → same city. Counter only grows — new world always different."""
-        with self._conn() as c:
+        with self._conn(immediate=True) as c:
+            existing = c.execute("SELECT world_id, seed FROM user_worlds WHERE user_id=?",
+                                 (str(user_id),)).fetchone()
+            if existing:
+                return int(existing[0]), int(existing[1])
             r = c.execute("SELECT val FROM flags WHERE world_id=0 AND key='world_seq'").fetchone()
             cur = int(r[0]) if r else 0
             mx = c.execute("SELECT COALESCE(MAX(world_id), 0) FROM user_worlds").fetchone()[0]
@@ -157,13 +188,16 @@ class WorldStore:
         world_id=0 (global flags/counters) untouched — erase only real worlds (≥1)."""
         if int(world_id) < 1:
             return
-        with self._conn() as c:
-            for iid in [row[0] for row in
-                        c.execute("SELECT item_id FROM inventory WHERE world_id=?", (world_id,))]:
-                c.execute("DELETE FROM items WHERE id=?", (iid,))   # item lives in one world
+        with self._conn(immediate=True) as c:
+            iids = [row[0] for row in
+                    c.execute("SELECT item_id FROM inventory WHERE world_id=?", (world_id,))]
             for t in ("buildings", "placements", "inventory", "pc_state", "purse", "flags",
-                      "contracts", "npc_state", "item_pool", "unique_spawned", "journal"):
+                      "contracts", "npc_state", "item_pool", "unique_spawned", "journal", "deeds"):
                 c.execute(f"DELETE FROM {t} WHERE world_id=?", (world_id,))
+            for iid in iids:
+                if not c.execute("SELECT 1 FROM inventory WHERE item_id=? LIMIT 1", (iid,)).fetchone():
+                    c.execute("DELETE FROM items WHERE id=?", (iid,))
+            c.execute("DELETE FROM worlds WHERE id=?", (world_id,))
             c.execute("DELETE FROM user_worlds WHERE world_id=?", (world_id,))
 
     # ------------------------------------------------------ world item pool --- #
@@ -360,9 +394,10 @@ class WorldStore:
 
     def inv_drop(self, world_id: int, item_id: str) -> None:
         """Remove item from world entirely (confiscation/expenditure/destruction)."""
-        with self._conn() as c:
+        with self._conn(immediate=True) as c:
             c.execute("DELETE FROM inventory WHERE world_id=? AND item_id=?", (world_id, item_id))
-            c.execute("DELETE FROM items WHERE id=?", (item_id,))
+            if not c.execute("SELECT 1 FROM inventory WHERE item_id=? LIMIT 1", (item_id,)).fetchone():
+                c.execute("DELETE FROM items WHERE id=?", (item_id,))
 
     def purse_get(self, world_id: int, holder: str) -> int:
         with self._conn() as c:
@@ -371,10 +406,21 @@ class WorldStore:
         return int(r["coins"]) if r else 0
 
     def purse_add(self, world_id: int, holder: str, delta: int) -> int:
-        v = max(0, self.purse_get(world_id, holder) + int(delta))
-        with self._conn() as c:
+        with self._conn(immediate=True) as c:
+            r = c.execute("SELECT coins FROM purse WHERE world_id=? AND holder=?",
+                          (world_id, holder)).fetchone()
+            cur = int(r["coins"]) if r else 0
+            v = max(0, cur + int(delta))
             c.execute("INSERT OR REPLACE INTO purse (world_id,holder,coins) VALUES (?,?,?)",
                       (world_id, holder, v))
+        return v
+
+    def flag_inc(self, world_id: int, key: str, delta: int = 1) -> int:
+        with self._conn(immediate=True) as c:
+            r = c.execute("SELECT val FROM flags WHERE world_id=? AND key=?", (world_id, key)).fetchone()
+            v = (int(r["val"]) if r else 0) + int(delta)
+            c.execute("INSERT OR REPLACE INTO flags (world_id,key,val) VALUES (?,?,?)",
+                      (world_id, key, str(v)))
         return v
 
     def flag_get(self, world_id: int, key: str) -> str | None:

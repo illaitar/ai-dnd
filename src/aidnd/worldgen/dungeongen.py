@@ -22,6 +22,7 @@ dungeon_svg(d, title, game, floor) -> str : Render dungeon as parchment-style SV
 
 from __future__ import annotations
 
+import html
 import json
 import math
 import os
@@ -153,9 +154,14 @@ def _attempt(seed: str, env: str, small: bool = False) -> dict | None:
         e["door"] = [e["door"][0] - mx, e["door"][1] - my,
                      e["door"][2] - mx, e["door"][3] - my]
     water, columns = [], []
+    water_floors, columns_floors = [], []
     for lay in floors:
-        water += [[x - mx, y - my] for x, y in lay["water"]]
-        columns += [[x - mx, y - my] for x, y in lay["columns"]]
+        wf = [[x - mx, y - my] for x, y in lay["water"]]
+        cf = [[x - mx, y - my] for x, y in lay["columns"]]
+        water_floors.append(wf)
+        columns_floors.append(cf)
+        water += wf
+        columns += cf
 
     # ── kinds, goal (on bottom floor), dramaturgy ──
     for r in rooms:
@@ -301,34 +307,27 @@ def _attempt(seed: str, env: str, small: bool = False) -> dict | None:
     return {"seed": seed, "env": env, "dtype": dt["key"], "dtype_name": dt["name"],
             "floors": n_floors, "rooms": rooms, "edges": edges, "keys": keys,
             "entrance": 0, "goal": goal, "metrics": met,
-            "water": water, "columns": columns, "tile_w": tw, "tile_h": th}
+            "water": water, "columns": columns,
+            "water_floors": water_floors, "columns_floors": columns_floors,
+            "tile_w": tw, "tile_h": th}
 
 
 def _solvable_back(rooms, edges, goal) -> bool:
-    """Goal can RETURN to entrance (chutes one-way — stairs lead out)."""
+    """Goal can RETURN to entrance along traversable directed edges (chutes are one-way a→b;
+    secret/window/portcullis do not count as guaranteed return exits)."""
     adj: dict = {}
     for e in edges:
-        if e["kind"] in ("window", "portcullis"):
+        if e["kind"] in ("window", "portcullis", "secret"):
             continue
         adj.setdefault(e["a"], []).append(e["b"])
         if not e.get("one_way"):
             adj.setdefault(e["b"], []).append(e["a"])
-        else:
-            adj.setdefault(e["b"], [])                # can't go up through chute
-    # reverse traversal: from goal along edges where transition b→a allowed
-    radj: dict = {}
-    for e in edges:
-        if e["kind"] in ("window", "portcullis"):
-            continue
-        radj.setdefault(e["b"], []).append(e["a"])
-        if not e.get("one_way"):
-            radj.setdefault(e["a"], []).append(e["b"])
     seen, q = {goal}, [goal]
     while q:
         cur = q.pop()
         if cur == 0:
             return True
-        for nb in radj.get(cur, []):
+        for nb in adj.get(cur, []):
             if nb not in seen:
                 seen.add(nb)
                 q.append(nb)
@@ -348,13 +347,14 @@ def _dtypes() -> list:
 
 
 def _reachable_without(rooms, edges, cut) -> set:
-    """Reachable from entrance WITHOUT passing ANY locked door (Watabou spawnKeys)."""
+    """Reachable from entrance WITHOUT passing ANY locked/secret door or going up one-way chutes."""
     adj: dict = {}
     for e in edges:
-        if e is cut or e["kind"] in ("window", "portcullis", "locked"):
+        if e is cut or e["kind"] in ("window", "portcullis", "locked", "secret"):
             continue
         adj.setdefault(e["a"], []).append(e["b"])
-        adj.setdefault(e["b"], []).append(e["a"])
+        if not e.get("one_way"):
+            adj.setdefault(e["b"], []).append(e["a"])
     seen, q = {0}, [0]
     while q:
         cur = q.pop()
@@ -759,8 +759,13 @@ def dungeon_svg(d: dict, title: str = "", game: dict | None = None,
         out.append(f'<rect x="{x}" y="{y}" width="{S}" height="{S}" fill="{fill}" '
                    f'stroke="{INK}" stroke-width="0.3" opacity="0.95"/>')
 
-    # water (noise+threshold, rooms only) and columns
-    wat = {tuple(t) for t in (d.get("water") or [])} & floor_cells
+    # water (noise+threshold, rooms only) and columns — scoped to the active floor when available
+    fi_cur = floor if isinstance(floor, int) else 0
+    wf = d.get("water_floors")
+    cf = d.get("columns_floors")
+    raw_wat = wf[fi_cur] if (wf and 0 <= fi_cur < len(wf)) else (d.get("water") or [])
+    raw_col = cf[fi_cur] if (cf and 0 <= fi_cur < len(cf)) else (d.get("columns") or [])
+    wat = {tuple(t) for t in raw_wat} & floor_cells
     for t in sorted(wat):
         x, y = px(t)
         out.append(f'<rect x="{x}" y="{y}" width="{S}" height="{S}" fill="#d6dbd2"/>')
@@ -768,7 +773,7 @@ def dungeon_svg(d: dict, title: str = "", game: dict | None = None,
         out.append(f'<path d="M {x + 2} {yy:.1f} q {S / 4:.0f} -2.2 {S / 2:.0f} 0 '
                    f't {S / 2 - 4:.0f} 0" fill="none" stroke="{INK}" stroke-width="0.8" '
                    f'opacity="0.6"/>')
-    for t in (d.get("columns") or []):
+    for t in raw_col:
         if tuple(t) not in floor_cells:
             continue
         x, y = px(t)
@@ -1001,7 +1006,7 @@ def dungeon_svg(d: dict, title: str = "", game: dict | None = None,
                      if game and r["id"] in (game.get("next") or ()) else "")
             out.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" '
                        f'fill="transparent" data-room="{r["id"]}"{click}>'
-                       f'<title>{tip}</title></rect>')
+                       f'<title>{html.escape(str(tip))}</title></rect>')
 
     for eid, e in enumerate(d["edges"]):              # window-omens
         if e["kind"] != "window" or not _vis_edge(eid, e):
@@ -1021,8 +1026,8 @@ def dungeon_svg(d: dict, title: str = "", game: dict | None = None,
         label += f" · ярус {floor + 1}/{d['floors']}"
     hist = (d.get("history") or {}).get("now", "")
     out.append(f'<text x="{pad}" y="{H - 8}" font-size="13" font-style="italic" '
-               f'fill="{INK}" opacity="0.85">{label} · комнат {m["rooms"]} · '
+               f'fill="{INK}" opacity="0.85">{html.escape(str(label))} · комнат {m["rooms"]} · '
                f'циклов {m["cyclomatic"]}'
-               + (f' — {hist[:70]}' if hist and not game else "") + '</text>')
+               + (f' — {html.escape(str(hist[:70]))}' if hist and not game else "") + '</text>')
     out.append("</svg>")
     return "".join(out)

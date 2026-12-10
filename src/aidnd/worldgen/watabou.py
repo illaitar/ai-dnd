@@ -343,6 +343,8 @@ class Layout:
                 continue
             rows_with_door = [0]
             for dr in self.doors:
+                if r.id not in (dr["a"], dr["b"]):
+                    continue
                 cell = dr["cells"][0] if self.occ.get(dr["cells"][0]) == r.id \
                     else dr["cells"][1]
                 i = (cell[0] - r.door[0]) * r.axis[0] + (cell[1] - r.door[1]) * r.axis[1]

@@ -13,6 +13,7 @@ paper_svg(plan: dict, data: dict, seed_key: str = "", game: dict | None = None) 
 from __future__ import annotations
 
 import hashlib
+import html
 import math
 import random
 
@@ -371,19 +372,19 @@ def _npc_markers(out, fl, game, ox, oy, hall_oy):
                 clip_id = f"npcclip{marker_idx}"
                 face = (
                     f'<clipPath id="{clip_id}"><circle cx="{cx:.0f}" cy="{cy:.0f}" r="7.5"/></clipPath>'
-                    f'<image href="{portrait}" x="{cx - 7.5:.0f}" y="{cy - 7.5:.0f}" width="15" '
+                    f'<image href="{html.escape(str(portrait), quote=True)}" x="{cx - 7.5:.0f}" y="{cy - 7.5:.0f}" width="15" '
                     f'height="15" clip-path="url(#{clip_id})" preserveAspectRatio="xMidYMid slice"/>'
                 )
             else:                                            # fallback — letter initial
                 face = (
                     f'<text x="{cx:.0f}" y="{cy + 3:.0f}" text-anchor="middle" font-size="8" '
-                    f'font-family="Georgia, serif" fill="{INK}">{p.get("init", "?")}</text>'
+                    f'font-family="Georgia, serif" fill="{INK}">{html.escape(str(p.get("init", "?")))}</text>'
                 )
-            out.append(f'<g class="npc" data-pid="{p.get("id", "")}" style="cursor:pointer">'
+            out.append(f'<g class="npc" data-pid="{html.escape(str(p.get("id", "")), quote=True)}" style="cursor:pointer">'
                        f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="7.5" fill="{PAPER}" '
                        f'stroke="{col}" stroke-width="{sw}"/>'
                        f'{face}'
-                       f'<title>{p.get("name", "")}</title></g>')
+                       f'<title>{html.escape(str(p.get("name", "")))}</title></g>')
             marker_idx += 1
 
 
@@ -432,7 +433,7 @@ def paper_svg(plan: dict, data: dict, seed_key: str = "", game: dict | None = No
                 f'<rect width="{W}" height="{H}" fill="none" filter="url(#grain)"/>']
     # no sheet frame — the plan reads as a borderless drawing on infinite paper
     # title
-    name = data.get("name") or plan.get("name") or ""
+    name = html.escape(str(data.get("name") or plan.get("name") or ""))
     out.append(f'<text x="{W / 2}" y="{pad - 6 + 14}" text-anchor="middle" font-size="14" '
                f'font-family="Georgia, serif" font-style="italic" fill="{INK}">{name}</text>')
 
@@ -545,9 +546,9 @@ def paper_svg(plan: dict, data: dict, seed_key: str = "", game: dict | None = No
 
     def _overlay(rr, zid, name):
         if interactive:
-            out.append(f'<rect class="zone" data-zid="{zid}" x="{rr["px"]}" y="{rr["py"]}" '
+            out.append(f'<rect class="zone" data-zid="{html.escape(str(zid), quote=True)}" x="{rr["px"]}" y="{rr["py"]}" '
                        f'width="{rr["pw"]}" height="{rr["ph"]}" fill="transparent" '
-                       f'style="cursor:pointer"><title>{name}</title></rect>')
+                       f'style="cursor:pointer"><title>{html.escape(str(name))}</title></rect>')
 
     num = 1
     for r in rooms:
@@ -617,6 +618,6 @@ def paper_svg(plan: dict, data: dict, seed_key: str = "", game: dict | None = No
         lx = pad + (i % 2) * col_w
         ly = ly0 + (i // 2) * 14
         out.append(f'<text x="{lx}" y="{ly}" font-size="9.5" font-family="Georgia, serif" '
-                   f'font-style="italic" fill="{INK}" opacity="0.9">{line}</text>')
+                   f'font-style="italic" fill="{INK}" opacity="0.9">{html.escape(str(line))}</text>')
     out.append("</svg>")
     return "".join(out)

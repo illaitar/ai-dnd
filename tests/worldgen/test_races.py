@@ -7,9 +7,9 @@ import os
 import tempfile
 
 import pytest
-from aidnd.worldgen.seed_races import seed_races
 
 from aidnd.worldgen import WorldStore
+from aidnd.worldgen.seed_races import seed_races
 
 NON_HUMAN = {"орк", "дворф", "эльф"}
 _RACE_RELATIONS_PATH = os.path.join(

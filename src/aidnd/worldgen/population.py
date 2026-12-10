@@ -38,20 +38,23 @@ KEY_ROLES = ["трактирщик", "кузнец", "лавочник", "стр
              "бард", "мельник", "дубильщик", "сапожник"]
 
 ROLE_TRAITS: dict[str, dict[str, float]] = {
-    "трактирщик": {"sociability": .8, "honesty": .6, "greed": .55},
-    "кузнец": {"honesty": .6, "pride": .6, "bravery": .6},
-    "лавочник": {"greed": .72, "sociability": .6, "honesty": .5},
-    "стражник": {"lawful": .85, "loyalty": .8, "bravery": .8, "honesty": .7, "malice": .05},
-    "жрец": {"honesty": .85, "loyalty": .7, "lawful": .7, "malice": .0},
-    "знахарка": {"honesty": .85, "sociability": .7, "loyalty": .7},
-    "бард": {"sociability": .9, "curiosity": .7, "pride": .6},
-    "мельник": {"honesty": .55, "greed": .55},
-    "дубильщик": {"honesty": .55, "bravery": .45},
-    "сапожник": {"honesty": .6, "sociability": .55},
+    "трактирщик": {"sociability": .8, "honesty": .6, "greed": .55, "ambition": .55},
+    "кузнец": {"honesty": .6, "pride": .68, "bravery": .65, "irritability": .58},
+    "лавочник": {"greed": .75, "sociability": .6, "honesty": .5, "ambition": .68},
+    "стражник": {"lawful": .85, "loyalty": .8, "bravery": .8, "honesty": .7, "malice": .08, "pride": .62},
+    "жрец": {"honesty": .85, "loyalty": .75, "lawful": .75, "malice": .05, "pride": .55},
+    "знахарка": {"honesty": .85, "sociability": .65, "loyalty": .7, "curiosity": .72},
+    "бард": {"sociability": .9, "curiosity": .75, "pride": .72, "ambition": .65},
+    "мельник": {"honesty": .55, "greed": .55, "sociability": .42},
+    "дубильщик": {"honesty": .55, "bravery": .45, "sociability": .38, "irritability": .62},
+    "сапожник": {"honesty": .6, "sociability": .5},
     "горожанин": {"honesty": .55, "bravery": .45},
-    "бродяга": {"greed": .85, "honesty": .12, "lawful": .15, "bravery": .4},        # petty thief
-    "головорез": {"greed": .7, "bravery": .8, "honesty": .25, "lawful": .2, "malice": .4},
+    "дитя": {"curiosity": .78, "sociability": .72, "bravery": .35, "malice": .10, "greed": .30},
+    "старик": {"curiosity": .35, "bravery": .35, "irritability": .55, "honesty": .65, "malice": .15, "ambition": .25},
+    "бродяга": {"greed": .85, "honesty": .12, "lawful": .15, "bravery": .4, "malice": .48},
+    "головорез": {"greed": .72, "bravery": .82, "honesty": .2, "lawful": .15, "malice": .72, "irritability": .7, "pride": .68},
 }
+_DEFAULT_TRAITS: dict[str, float] = {"malice": 0.20}
 _CHA = {"бард": .85, "трактирщик": .7, "знахарка": .6, "жрец": .55, "лавочник": .5}
 _WEALTH = {"лавочник": .6, "трактирщик": .5, "кузнец": .45, "мельник": .5, "жрец": .35}
 
@@ -84,11 +87,11 @@ def _name(rng: random.Random) -> tuple[str, str]:
 
 
 def _traits(role: str, rng: random.Random) -> dict:
-    t = {k: 0.5 for k in TRAITS}
+    t = {k: _DEFAULT_TRAITS.get(k, 0.5) for k in TRAITS}
     for k, v in ROLE_TRAITS.get(role, {}).items():
         t[k] = v
     for k in t:
-        t[k] = min(1.0, max(0.0, t[k] + rng.uniform(-0.08, 0.08)))
+        t[k] = min(1.0, max(0.0, t[k] + rng.uniform(-0.20, 0.20)))
     return t
 
 

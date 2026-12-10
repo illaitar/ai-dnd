@@ -28,6 +28,7 @@ plan_svg(plan) -> str : Render location plan as SVG visualization.
 from __future__ import annotations
 
 import hashlib
+import html
 import math
 import random
 
@@ -178,7 +179,8 @@ def _lattice(fp: dict, blocked: set, aisle_x: int, density: str,
 
 
 def _anneal(groups: list[dict], slots: list[tuple[int, int]], fp: dict, pois: dict,
-            windows: str, aisle_x: int, rng: random.Random) -> dict:
+            windows: str, aisle_x: int, rng: random.Random,
+            blocked: set | None = None) -> dict:
     """Simulated annealing on lattice: move to free slot or swap two groups."""
     assign = {}
     free = list(slots)
@@ -191,7 +193,7 @@ def _anneal(groups: list[dict], slots: list[tuple[int, int]], fp: dict, pois: di
     placed = [z for z in groups if z["id"] in assign]
     if len(placed) < 2 or not slots:
         return assign
-    occ_free = fp["mask"] - set()                            # for clearance: full mask minus anchor-occupied
+    occ_free = fp["mask"] - (blocked or set())               # for clearance: full mask minus anchor-occupied
     cur = _cost(assign, placed, fp, pois, windows, aisle_x, occ_free)
     for it in range(ANNEAL_ITERS):
         t = T0 * (T1 / T0) ** (it / ANNEAL_ITERS)
@@ -249,8 +251,8 @@ def plan_location(data: dict, seed_key: str = "") -> dict:
         rw = max(2, hall["w"] // n)
         for i, z in enumerate(back):
             x0 = hx0 + i * rw
-            ww = rw if i < n - 1 else hall["w"] - rw * (n - 1)
-            dx = min(hx1 - 2, x0 + ww // 2)
+            ww = max(1, rw if i < n - 1 else hall["w"] - rw * (n - 1))
+            dx = max(hx0 + 1, min(hx1 - 2, x0 + ww // 2))
             doors_back.append({"x": dx, "zone": z["id"], "x0": x0, "w": ww})
             blocked.add((dx, 1))
             if z["kind"] == "storage" and "storage_door" not in pois:
@@ -300,7 +302,7 @@ def plan_location(data: dict, seed_key: str = "") -> dict:
                or s[0] >= hx1 - 1]                           # wing is entirely suitable
         if len(per) >= len(groups):
             slots = per
-    assign = _anneal(groups, slots, fp, pois, lay["windows"], aisle_x, rng)
+    assign = _anneal(groups, slots, fp, pois, lay["windows"], aisle_x, rng, blocked=blocked)
     for z in groups:
         if z["id"] in assign:
             x, y = assign[z["id"]]
@@ -379,7 +381,7 @@ def canonical_mask_from(fl: dict) -> set:
                     x2, y2 = pts[(i + 1) % len(pts)]
                     if (y1 > cy) != (y2 > cy) and cx < x1 + (x2 - x1) * (cy - y1) / (y2 - y1):
                         inside = not inside
-                if inside and 0 < x < fl["w"] - 0 and 0 < y < fl["h"]:
+                if inside and 0 < x < fl["w"] - 1 and 0 < y < fl["h"] - 1:
                     # boundary (cells whose center is inside but at wall) remain interior
                     mask.add((x, y))
     return mask
@@ -393,13 +395,13 @@ def _rect_svg(r: dict, ox: int, oy: int, out: list) -> None:
     w, h = r["w"] * CELL, r["h"] * CELL
     out.append(f'<rect x="{x + 1}" y="{y + 1}" width="{w - 2}" height="{h - 2}" rx="4" '
                f'fill="{color}" fill-opacity="{op}" stroke="{color}" stroke-width="1">'
-               f'<title>{r["name"]}</title></rect>')
+               f'<title>{html.escape(str(r["name"]))}</title></rect>')
     fit = max(3, int((w - 6) / 5.2))
     label = r["name"] if len(r["name"]) <= fit else r["name"][: fit - 1] + "…"
-    out.append(f'<text x="{x + 4}" y="{y + 11}" font-size="8" fill="#dfe5ef">{label}'
+    out.append(f'<text x="{x + 4}" y="{y + 11}" font-size="8" fill="#dfe5ef">{html.escape(str(label))}'
                + ("&#160;🔒" if r.get("lock") else "") + "</text>")
     if r.get("post") and h >= 40:
-        out.append(f'<text x="{x + 4}" y="{y + 21}" font-size="7" fill="#8b96ab">пост: {r["post"]}</text>')
+        out.append(f'<text x="{x + 4}" y="{y + 21}" font-size="7" fill="#8b96ab">пост: {html.escape(str(r["post"]))}</text>')
     fx, fy = x + 4, y + h - 8
     for i in range(min(r.get("fixed", 0), 5)):
         out.append(f'<rect x="{fx + i * 8}" y="{fy}" width="4.5" height="4.5" fill="{color}" fill-opacity=".8"/>')
@@ -423,7 +425,7 @@ def plan_svg(plan: dict) -> str:
     for fl, bw, bh in blocks:
         ox = pad
         if fl["label"]:
-            out.append(f'<text x="{ox}" y="{oy + 8}" font-size="9" fill="#8b96ab">{fl["label"]}</text>')
+            out.append(f'<text x="{ox}" y="{oy + 8}" font-size="9" fill="#8b96ab">{html.escape(str(fl["label"]))}</text>')
             oy += 12
         back_h = fl.get("back", {}).get("h", 0) * CELL
         hall_oy = oy + back_h

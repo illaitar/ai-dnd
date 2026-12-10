@@ -30,8 +30,8 @@ from dataclasses import dataclass, field
 LIGHT_DEITIES = ("Светлая-Мать", "Кузнец-под-горой", "Серый-Странник", "Владыка-Костей")
 CULT_DEITIES = ("Багровый", "Тень-Безымянная")
 MATERIALS = ("металл", "кожа", "дерево", "ткань", "камень")
-TABOO_VOCAB = ("убийство", "воровство", "кощунство", "людоедство",
-               "клятвопреступление", "осквернение-мёртвых", "кровосмешение")
+TABOO_VOCAB = ("убийство", "воровство", "кощунство", "клятвопреступление",
+               "осквернение-мёртвых", "людоедство", "кровосмешение")
 DEPENDENT_ROLES = ("дитя", "старик")
 
 # role → primary deity leaning: weights over the pantheon (+ "нет" = irreligious)
@@ -199,7 +199,7 @@ def _traits2(role: str, t: dict, rng: random.Random) -> tuple[float, float]:
 def _worldview(role: str, t: dict, race: str, rng: random.Random) -> dict:
     deity = _wsample(rng, _DEITY_WEIGHTS.get(role, _DEITY_DEFAULT))
     # a small cult minority beyond role leanings (forbidden faiths hide among the poor)
-    if deity == "нет" and role not in ("жрец", "знахарка") and rng.random() < 0.05:
+    if deity == "нет" and role not in ("жрец", "знахарка", "дитя") and rng.random() < 0.05:
         deity = rng.choice(CULT_DEITIES)
     if deity == "нет":
         devotion = round(_clamp(rng.uniform(0.0, 0.08)), 2)

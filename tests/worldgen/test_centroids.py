@@ -7,7 +7,6 @@ test_idempotent              : running twice does not change the centroids.
 """
 
 from aidnd.worldgen.centroids import store_centroids
-
 from aidnd.worldgen.floorplan import plan_location
 
 

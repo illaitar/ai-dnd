@@ -630,6 +630,13 @@ def _duel_wrapup(
         p.state.memory.add("чужак напал на меня и сбежал", _mt(), 0.8, about=[PLAYER])
         _npc_save(pid)
         out["narr"].append("Ты уходишь из драки. Позор переживёшь.")
+    from aidnd.server.play.mechanics.party import party_combat_wrapup
+
+    out["narr"].extend(
+        party_combat_wrapup(
+            enc, 0, f"стычке с {p.name}" if p else "стычке", won=(status == "won"), ctx=mctx
+        )
+    )
     _pc_save()
     sess["combat"] = None
     out["hp"] = _pc_hp()
@@ -659,8 +666,10 @@ def _droom_wrapup(
     if pc_u:
         _pc_hp(set_to=max(1, pc_u.hp))
     out = {"status": stt, "narr": [], "hp": _pc_hp()}
+    loot_coins = 0
     if stt == "won":
         coins = max(1, round(lair.get("cr", 1) * cfg_pb["loot_coin_per_cr"] * 0.3))
+        loot_coins = coins
         total = st.purse_add(wid, "pc", coins)
         out["narr"].append(f"Комната отбита. С тел — {coins} зм (кошель: {total}).")
         out["coins"] = _pc_coins(ctx=mctx)
@@ -704,6 +713,18 @@ def _droom_wrapup(
             out["coins"] = _pc_coins(ctx=mctx)
     else:
         out["narr"].append("Ты пятишься из комнаты — они не преследуют дальше своих стен.")
+    from aidnd.server.play.mechanics.party import party_combat_wrapup
+
+    out["narr"].extend(
+        party_combat_wrapup(
+            enc,
+            loot_coins,
+            st_d.get("d", {}).get("name") or lair.get("name") or "подземелье",
+            won=(stt in ("won", "parley")),
+            ctx=mctx,
+        )
+    )
+    out["coins"] = _pc_coins(ctx=mctx)
     _pc_save()
     sess["combat"] = None
     return out
@@ -747,9 +768,11 @@ def _combat_wrapup(
     out = {"status": status, "narr": []}
     if pc_u:
         _pc_hp(set_to=max(1, pc_u.hp))
+    loot_coins = 0
     if status == "won":
         st.flag_set(wid, f"cleared|{l['id']}")
         coins = max(1, round(l["cr"] * cfg_pb["loot_coin_per_cr"]))
+        loot_coins = coins
         total = st.purse_add(wid, "pc", coins)
         out["narr"].append(f"Логово зачищено. В остатках — {coins} зм (кошель: {total}).")
         if random.Random(f"loot|{l['id']}").random() < cfg_pb["loot_item_chance"]:
@@ -828,6 +851,11 @@ def _combat_wrapup(
     else:
         out["narr"].append("Ты уходишь из боя. Логово осталось за ними.")
         _pc_remember(f"отступил из {l['name']}", 0.5)
+    from aidnd.server.play.mechanics.party import party_combat_wrapup
+
+    out["narr"].extend(
+        party_combat_wrapup(enc, loot_coins, l["name"], won=(status in ("won", "parley")), ctx=mctx)
+    )
     _pc_save()
     sess["combat"] = None
     out["hp"] = _pc_hp()

@@ -415,6 +415,19 @@ class Encounter:
             self._log(f"{c.name} в ужасе пятится прочь.")
             self.end_turn()
             return
+        if c.side == "party" and c.kind == "npc" and c.bravery < 0.35 and c.hp < c.max_hp * 0.35 \
+                and self.rng.randint(1, 20) < 10:
+            edge_cell = min(((x, y) for x in range(self.w) for y in range(self.h)
+                             if min(x, y, self.w - 1 - x, self.h - 1 - y) == 0
+                             and self.path_len(c, x, y) is not None),
+                            key=lambda p: self.path_len(c, p[0], p[1]), default=None)
+            if edge_cell:
+                d = self.path_len(c, *edge_cell)
+                if d is not None and d <= c.speed:
+                    c.x, c.y = edge_cell
+                    self.act_flee(c)
+                    self.end_turn()
+                    return
         if c.kind == "monster" and c.cr < 2 and c.hp < c.max_hp * MORALE_HP \
                 and self.rng.randint(1, 20) < MORALE_DC:
             edge_cell = min(((x, y) for x in range(self.w) for y in range(self.h)
@@ -429,6 +442,12 @@ class Encounter:
                     self.end_turn()
                     return
         t = min(foes, key=lambda u: self.dist(c, u))
+        if c.side == "party" and c.kind == "npc" and c.bravery >= 0.55:
+            pc_u = self.units.get("pc")
+            if pc_u and not pc_u.down() and pc_u.hp < pc_u.max_hp * 0.65:
+                threats = [u for u in foes if self.dist(u, pc_u) <= 2]
+                if threats:
+                    t = min(threats, key=lambda u: self.dist(u, pc_u))
         if c.range > 1:                                     # RANGED: keep distance, shoot
             if any(self.dist(c, u) <= 1 for u in foes):     # someone adjacent — kite away
                 spot = self._kite(c, min(foes, key=lambda u: self.dist(c, u)))

@@ -44,6 +44,7 @@ from aidnd.server.play.engine.core import (
 )
 from aidnd.server.play.mechanics.combat import _pc_combatant
 from aidnd.server.play.mechanics.items import _pool_add_new, _pool_draw, _rar_tag
+from aidnd.server.play.mechanics.party import party_combatants
 from aidnd.worldgen.dungeongen import dungeon_svg, generate
 
 
@@ -202,7 +203,8 @@ def _room_obstacles(r: dict) -> set:
 def _room_fight(rid: int, units, head_sub: str, boss: bool) -> dict:
     st = _dng()
     r = st["d"]["rooms"][rid]
-    enc = Encounter([_pc_combatant()], units, seed=f"dfight|{st['d']['seed']}|{rid}|{_mt()}",
+    party_side = [_pc_combatant(), *party_combatants()]
+    enc = Encounter(party_side, units, seed=f"dfight|{st['d']['seed']}|{rid}|{_mt()}",
                     obstacles=_room_obstacles(r))
     cb = {"enc": enc, "droom": rid,
           "head": {"name": r.get("name") or f"Комната {rid + 1}", "sub": head_sub}}

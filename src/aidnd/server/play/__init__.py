@@ -22,6 +22,6 @@ from .handlers import (
     trade,
     travel,
 )
-from .mechanics import combat, contracts, items  # noqa: F401 — mechanics
+from .mechanics import combat, contracts, items, party  # noqa: F401 — mechanics
 
 __all__ = ["router"]

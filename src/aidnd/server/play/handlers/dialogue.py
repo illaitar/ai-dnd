@@ -371,6 +371,8 @@ def _say_sync(b: dict):
 async def npc_card(request: Request):
     """View-only NPC card (portrait/map click) — portrait, acquainted flag, PLAYER→npc relationship,
     remembered history. No world tick, no dialogue side effects."""
+    from aidnd.server.play.mechanics.party import party_ids, recruit_terms
+
     _city, people, crof_, _cr2b, loc_ = _play()
     npc = (await request.json()).get("npc")
     if npc not in people:
@@ -379,6 +381,7 @@ async def npc_card(request: Request):
     acquainted = npc in _met()
     rel = _pc().relationships.get(npc) or {"affinity": 0.0, "trust": 0.0, "fear": 0.0}
     history = [m.text for m in _pc().memory.items if npc in (m.about or [])][-6:][::-1]
+    in_party = npc in party_ids()
     return {
         "name": p.name,
         "role": p.role,
@@ -391,4 +394,6 @@ async def npc_card(request: Request):
         },
         "history": history,
         "gnaw": _gnaw_for(npc),
+        "in_party": in_party,
+        "recruit_terms": None if in_party else recruit_terms(p),
     }

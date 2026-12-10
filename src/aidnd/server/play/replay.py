@@ -37,7 +37,7 @@ _NARR_POST = {
     "commission", "repair", "offer", "sell", "buy", "askkey", "sign_ack",
     "board_take", "delve", "ad_take", "contract_accept", "surrender", "watch_flee",
     "guild_redeem", "dungeon_move", "dungeon_loot", "dungeon_exit", "combat_act",
-    "debug/skip", "market/buy", "market/sell",
+    "recruit", "dismiss", "debug/skip", "market/buy", "market/sell",
 }
 
 # Short stage directions for actions the UI doesn't echo as player text (move/enter/…). The player's
@@ -65,6 +65,8 @@ _STAGE = {
     "repair": "чиню",
     "enchant": "накладываю чары",
     "learn": "учу глиф",
+    "recruit": "зову в отряд",
+    "dismiss": "отпускаю из отряда",
 }
 
 _PHASE_RU = {"morning": "утро", "day": "день", "evening": "вечер", "night": "ночь"}

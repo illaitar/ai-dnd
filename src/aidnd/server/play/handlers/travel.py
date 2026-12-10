@@ -52,6 +52,7 @@ from aidnd.server.play.engine.world import (
 )
 from aidnd.server.play.mechanics.contracts import _contract_on_move
 from aidnd.server.play.mechanics.items import _pc_coins
+from aidnd.server.play.mechanics.party import party_follow
 
 
 def _path_interrupt(route_nodes, cr2b, crof, people, to):
@@ -169,6 +170,7 @@ async def move(request: Request):
     _S["dlg"] = None  # left — conversation interrupted
     _gt_add(PB["step_min"] * max(1, len(seg) - 1))  # travel time: minutes per step taken
     _apply_routine()  # world may shift phases during travel
+    party_follow(dest)  # recruited companions keep pace with the player
     ct_done = _contract_on_move(dest)  # visit-contract: reached — fulfilled
     t = _world_tick_fast()  # arrive instantly; NPC reactions stream via /live (client follow-up)
     sc = _scene_dict(city, people, crof, cr2b, dest)  # scene/ambient reflect the arrival

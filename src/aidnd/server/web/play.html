@@ -579,6 +579,10 @@
   <div class="col right">
     <div class="cap" id="rightcap">сцена</div>
     <div class="amb" id="amb"></div>
+    <div id="partysec" class="hidden">
+      <div class="cap" style="margin-top:4px">отряд <span id="partyn" style="color:var(--gold)"></span></div>
+      <div class="bag sub" id="partylist" style="margin:0 12px 6px"></div>
+    </div>
     <div class="cap" style="margin-top:4px;cursor:pointer" onclick="setView('inv')">сумка <span id="bagn"></span> — развернуть</div>
     <div class="bag sub" id="bag" style="display:none;margin:0 12px"></div>
     <div class="cap" style="margin-top:4px">дела</div>
@@ -1248,19 +1252,64 @@ function renderNpcCard(d,id){
     ?`<div class="known">${d.history.map(h=>`<div class="kn">${esc(h)}</div>`).join('')}</div>`
     :`<div class="kn" style="font-style:italic;color:var(--faint)">${d.acquainted?'пока нечего вспомнить':'ты ещё не знаком с этим человеком'}</div>`;
   const canTalk=nid&&SCENE.here.some(x=>x.id===nid)&&cur!==nid;
+  const hereNow=nid&&SCENE.here.some(x=>x.id===nid);
+  const rt=d.recruit_terms;
+  let partyBtn='';
+  if(d.in_party){
+    partyBtn=`<button type="button" class="end" data-nid="${esc(nid)}" onclick="dismissNpc(this.dataset.nid)">Отпустить из отряда</button>`;
+  }else if(hereNow&&rt&&rt.willing){
+    const lbl=rt.fee?(`Нанять (${rt.fee} зм · ${rt.cut_pct}%)`):'Позвать в отряд';
+    partyBtn=`<button type="button" class="talkcta" style="border-color:rgba(93,176,122,.5);color:#5db07a" data-nid="${esc(nid)}" onclick="recruitNpc(this.dataset.nid)">${esc(lbl)}</button>`;
+  }
+  const refuseNote=(!d.in_party&&hereNow&&rt&&!rt.willing)
+    ?`<div class="kn" style="font-style:italic;color:var(--faint)">отряд: ${esc(rt.reason)}</div>`:'';
   $('npccard').innerHTML=`<div class="portrait">${portrait}<div class="frame"></div></div>
-    <div class="who"><span class="name">${esc(d.name||'?')}</span>${known?`<span class="role">· ${esc(d.role)}</span>`:''}</div>
+    <div class="who"><span class="name">${esc(d.name||'?')}</span>${known?`<span class="role">· ${esc(d.role)}</span>`:''}${d.in_party?' <span class="role" style="color:#5db07a">· в отряде</span>':''}</div>
     <div class="meter"><span class="ml">тепло</span>${bar(affF,'var(--gold)')}<span class="mv">${Math.round(affF*100)}%</span></div>
     <div class="meter"><span class="ml">доверие</span>${bar(trustF,'var(--green)')}<span class="mv">${Math.round(trustF*100)}%</span></div>
     <div class="meter"><span class="ml">страх</span>${bar(fearF,'var(--red)')}<span class="mv">${Math.round(fearF*100)}%</span></div>
     ${d.gnaw?`<div class="kn" style="color:var(--dim)">— его гложет: ${esc(d.gnaw)}</div>`:''}
+    ${refuseNote}
     <div class="subcap">известно</div>
     ${hist}
     <div class="npc-actions">
       ${canTalk?`<button type="button" class="talkcta" data-nid="${esc(nid)}" onclick="talkFromCard(this.dataset.nid)">Поговорить</button>`:''}
+      ${partyBtn}
       <button type="button" class="end" onclick="closeNpcCard()">&#8592; назад</button>
     </div>`;
 }
+async function renderParty(){
+  const r=await api('/api/play/party');
+  const sec=$('partysec'),el=$('partylist');
+  if(!sec||!el)return;
+  const list=(r&&r.party)||[];
+  if(!list.length){sec.classList.add('hidden');el.innerHTML='';return;}
+  sec.classList.remove('hidden');
+  $('partyn').textContent='('+list.length+')';
+  el.innerHTML=list.map(m=>`<div class="job" style="display:flex;align-items:center;gap:6px">
+    <span style="flex:1"><b>${esc(m.name)}</b> <span class="ctw">${esc(m.role)} · HP ${m.hp}${m.cut_pct?(' · '+m.cut_pct+'%'):''}</span></span>
+    <button class="keychip" style="padding:1px 7px" data-nid="${esc(m.id)}" onclick="dismissNpc(this.dataset.nid)" title="Отпустить">✕</button>
+  </div>`).join('');
+}
+async function recruitNpc(id){await asTurn(async()=>{
+  const r=await api('/api/play/recruit',{npc:id});
+  if(!r||r.llm_error||r.limited)return;
+  closeNpcCard();
+  if(r.error){push('sys',esc(r.error));return;}
+  if(r.refused){push('sys',esc(r.reason||'отказался'));return;}
+  (r.narr||[]).forEach(t=>push('narr',esc(t)));
+  if(r.coins!=null)setCoins(r.coins);
+  if(r.gt!=null){GT=r.gt;setClock();}
+  renderParty();
+});}
+async function dismissNpc(id){await asTurn(async()=>{
+  const r=await api('/api/play/dismiss',{npc:id});
+  if(!r||r.llm_error||r.limited)return;
+  closeNpcCard();
+  if(r.error){push('sys',esc(r.error));return;}
+  (r.narr||[]).forEach(t=>push('narr',esc(t)));
+  renderParty();
+});}
 async function talk(id){await asTurn(()=>talkNow(id));}
 async function talkNow(id){
   cur=id;mode='dialogue';setView('dialogue');
@@ -1774,7 +1823,7 @@ async function openCombat(cb,head){CB=cb;CB_MODE='attack';
   const st=await api('/api/play/combat');
   if(st&&st.active){CB_CONS=st.consumables||[];if(st.coins!=null)CB_COINS=st.coins;renderCombat();}
 }
-function closeCombat(){$('combat').classList.add('hidden');CB=null;CB_CONS=[];CB_MODE='attack';refreshInv();renderJobs();}
+function closeCombat(){$('combat').classList.add('hidden');CB=null;CB_CONS=[];CB_MODE='attack';refreshInv();renderJobs();renderParty();}
 function renderCombat(){
   if(!CB)return;
   $('cbturn').textContent=(CB.units.find(u=>u.id===CB.turn)||{}).name||'—';
@@ -2161,6 +2210,7 @@ async function learnGlyph(gid,teacher){await asTurn(async()=>{
 });}
 // возобновить бой после перезагрузки страницы
 api('/api/play/combat').then(r=>{if(r.active)openCombat(r.combat,{name:r.lair.name,sub:(r.lair.env_ru||r.lair.env)+' · CR '+r.lair.cr});});
+renderParty();
 </script>
 </body>
 </html>

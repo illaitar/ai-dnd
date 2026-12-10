@@ -91,8 +91,14 @@ class Combatant:
     alive: bool = True
     dodging: bool = False
     fled: bool = False
-    status: dict = field(default_factory=dict)   # {bound|asleep|afraid: rounds_left}
+    status: dict = field(default_factory=dict)   # {bound|asleep|afraid|staggered|aimed|advantage: rounds}
     on_hit: list = field(default_factory=list)   # weapon elemental payloads [{type,amount,ru}]
+    str_mod: int = 0
+    dex_mod: int = 0
+    wis_mod: int = 0
+    cha_mod: int = 0
+    sentient: bool = False
+    bravery: float = 0.5
 
     def down(self) -> bool:
         return not self.alive or self.fled
@@ -106,7 +112,16 @@ class Combatant:
                 "hp": self.hp, "max_hp": self.max_hp, "ac": self.ac, "speed": self.speed,
                 "alive": self.alive, "fled": self.fled, "dodging": self.dodging,
                 "status": {k: v for k, v in self.status.items() if v > 0},
-                "kind": self.kind, "ref": self.ref, "reach": self.reach, "range": self.range}
+                "kind": self.kind, "ref": self.ref, "reach": self.reach, "range": self.range,
+                "sentient": self.sentient}
+
+
+def _monster_sentient(row: dict) -> bool:
+    """Speaking, thinking creature (can parley/yield — excludes beasts, oozes, mindless undead)."""
+    lang = (row.get("languages") or "").strip().lower()
+    if not lang or lang in ("-", "—", "none"):
+        return False
+    return int(row.get("int", 0)) >= 6
 
 
 def from_monster(row: dict, cid: str) -> Combatant:
@@ -124,7 +139,10 @@ def from_monster(row: dict, cid: str) -> Combatant:
         to_hit=int(atk.get("hit", 2 + _mod(row.get("str", 10)))),
         dmg_dice=dice, dmg_bonus=int(atk.get("bonus", 0)), dmg_type=wtype, range=rng,
         resist=_resist_types(row.get("resist", "")), immune=_resist_types(row.get("immune", "")),
-        cr=float(row.get("cr", 0)), kind="monster", ref=row["id"])
+        cr=float(row.get("cr", 0)), kind="monster", ref=row["id"],
+        str_mod=_mod(row.get("str", 10)), dex_mod=_mod(row.get("dex", 10)),
+        wis_mod=_mod(row.get("wis", 10)), cha_mod=_mod(row.get("cha", 10)),
+        sentient=_monster_sentient(row))
 
 
 NPC_HP_BASE = 10                     # NPC fighter toughness base (data, not magic code)
@@ -134,7 +152,8 @@ def from_npc(pid: str, name: str, mech: dict, hp: int | None = None,
              weapon: dict | None = None) -> Combatant:
     ab = mech.get("abilities") or {}
     smod, dmod, cmod = _mod(ab.get("str", 10)), _mod(ab.get("dex", 10)), _mod(ab.get("con", 10))
-    brave = (mech.get("traits") or {}).get("bravery", 0.5)
+    wmod, ch_mod = _mod(ab.get("wis", 10)), _mod(ab.get("cha", 10))
+    brave = float((mech.get("traits") or {}).get("bravery", 0.5))
     prof = round(brave * 3)                               # bravery = combat training proficiency
     hp = NPC_HP_BASE + cmod * 2 + round(brave * 6) if hp is None else hp   # endurance + bravery
     rng = _ranged((weapon or {}).get("name", ""), WEAPON_RANGE, 1)
@@ -146,11 +165,14 @@ def from_npc(pid: str, name: str, mech: dict, hp: int | None = None,
         speed=6, init_mod=dmod, to_hit=2 + atk + prof,
         dmg_dice=dice, dmg_bonus=atk + (1 if brave > 0.6 else 0) + int((weapon or {}).get("bonus", 0)),
         dmg_type="piercing" if rng > 1 else "slashing", range=rng,
-        cr=0.25 + brave * 0.5, kind="npc", ref=pid)
+        cr=0.25 + brave * 0.5, kind="npc", ref=pid,
+        str_mod=smod, dex_mod=dmod, wis_mod=wmod, cha_mod=ch_mod,
+        sentient=True, bravery=brave)
 
 
 def from_pc(abilities: dict, hp: int, max_hp: int, weapon: dict | None = None) -> Combatant:
     smod, dmod = _mod(abilities.get("str", 10)), _mod(abilities.get("dex", 10))
+    wmod, ch_mod = _mod(abilities.get("wis", 10)), _mod(abilities.get("cha", 10))
     dice = WEAPON_DICE.get((weapon or {}).get("quality", ""), UNARMED_DICE)
     rng = _ranged((weapon or {}).get("name", ""), WEAPON_RANGE, 1)
     return Combatant(
@@ -160,4 +182,6 @@ def from_pc(abilities: dict, hp: int, max_hp: int, weapon: dict | None = None) -
         dmg_dice=dice, dmg_bonus=(dmod if rng > 1 else smod) + int((weapon or {}).get("bonus", 0)),
         range=rng,
         dmg_type="piercing" if rng > 1 else ("slashing" if weapon else "bludgeoning"),
-        kind="pc", ref="pc")
+        kind="pc", ref="pc",
+        str_mod=smod, dex_mod=dmod, wis_mod=wmod, cha_mod=ch_mod,
+        sentient=True, bravery=1.0)

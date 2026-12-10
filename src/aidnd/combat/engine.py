@@ -56,6 +56,7 @@ class Encounter:
         self.moved: int = 0                                # cells spent in current turn
         self.acted: bool = False
         self._dodged_this_turn: bool = False
+        self.parley_outcome: dict | None = None
         self._log(f"Инициатива: {', '.join(self.units[i].name for i in self.order)}.")
 
     def foes_cleared(self) -> bool:
@@ -131,6 +132,8 @@ class Encounter:
         return self.units[self.order[self.ti % len(self.order)]]
 
     def status(self) -> str:
+        if self.parley_outcome is not None:
+            return "parley"
         party = any(u.side == "party" and not u.down() for u in self.units.values())
         foes = any(u.side == "foes" and not u.down() for u in self.units.values())
         if party and foes and self.round <= MAX_ROUNDS:
@@ -174,7 +177,24 @@ class Encounter:
         self.moved += d
         return None
 
-    def act_attack(self, c: Combatant, target_id: str) -> str | None:
+    def _flanked(self, c: Combatant, t: Combatant) -> bool:
+        """Melee flanking: another living ally of c stands adjacent to target t."""
+        if self.dist(c, t) > c.reach:
+            return False
+        return any(
+            u.side == c.side and u.id != c.id and not u.down() and self.dist(u, t) <= 1
+            for u in self.units.values()
+        )
+
+    def act_attack(
+        self,
+        c: Combatant,
+        target_id: str,
+        *,
+        hit_bonus: int = 0,
+        dmg_bonus: int = 0,
+        verb: str = "атакует",
+    ) -> str | None:
         if self.acted:
             return "действие уже потрачено"
         t = self.units.get(target_id)
@@ -183,16 +203,41 @@ class Encounter:
         if self.dist(c, t) > c.range:
             return "не дотянуться"
         self.acted = True
-        # ranged in melee (enemy adjacent) — shooting awkward: disadvantage
+        tags: list[str] = []
+        aimed = c.status.pop("aimed", 0) > 0
+        if aimed:
+            hit_bonus += 3
+            dmg_bonus += 2
+            tags.append("прицел")
+        has_adv_status = c.status.pop("advantage", 0) > 0
+        flanked = self._flanked(c, t)
+        if flanked:
+            hit_bonus += 2
+            tags.append("фланг +2")
+        staggered_t = t.status.get("staggered", 0) > 0
         crowded = c.range > 1 and any(u.side != c.side and not u.down() and self.dist(c, u) <= 1
                                       for u in self.units.values())
+        adv = has_adv_status or staggered_t
+        dis = t.dodging or crowded or (c.status.get("staggered", 0) > 0)
         r1 = self.rng.randint(1, 20)
-        roll = min(r1, self.rng.randint(1, 20)) if (t.dodging or crowded) else r1
-        total = roll + c.to_hit
+        if adv and not dis:
+            roll = max(r1, self.rng.randint(1, 20))
+            tags.append("преим.")
+        elif dis and not adv:
+            roll = min(r1, self.rng.randint(1, 20))
+            tags.append("помеха")
+        else:
+            roll = r1
+        total = roll + c.to_hit + hit_bonus
+        tag_s = f" [{', '.join(tags)}]" if tags else ""
         if roll == 1 or (roll != 20 and total < t.ac):
-            self._log(f"{c.name} атакует: промах ({total} против AC {t.ac} у {t.name}).")
+            self._log(f"{c.name} {verb}{tag_s}: промах ({total} против AC {t.ac} у {t.name}).")
             return None
-        dmg = roll_dice(c.dmg_dice, self.rng) + c.dmg_bonus
+        dmg = roll_dice(c.dmg_dice, self.rng) + c.dmg_bonus + dmg_bonus
+        if has_adv_status and (staggered_t or flanked):
+            dmg += roll_dice("1d6", self.rng)
+            tags.append("точный +1d6")
+            tag_s = f" [{', '.join(tags)}]"
         if roll == 20:
             dmg += roll_dice(c.dmg_dice, self.rng)
         dmg = max(0, dmg)
@@ -217,9 +262,120 @@ class Encounter:
         etail = (" (" + ", ".join(elem_hits) + ")") if elem_hits else ""
         if t.hp <= 0:
             t.alive = False
-            self._log(f"{c.name} атакует: {t.name} получает {dmg} урона{crit}{etail} и падает.")
+            self._log(f"{c.name} {verb}{tag_s}: {t.name} получает {dmg} урона{crit}{etail} и падает.")
         else:
-            self._log(f"{c.name} атакует: {t.name} получает {dmg} урона{crit}{etail} [{t.hp}/{t.max_hp}]")
+            self._log(f"{c.name} {verb}{tag_s}: {t.name} получает {dmg} урона{crit}{etail} [{t.hp}/{t.max_hp}]")
+        return None
+
+    def act_heavy(self, c: Combatant, target_id: str) -> str | None:
+        """Power strike: -2 to hit for +4 damage."""
+        return self.act_attack(c, target_id, hit_bonus=-2, dmg_bonus=4, verb="рубит сплеча")
+
+    def act_shove(self, c: Combatant, target_id: str) -> str | None:
+        """Melee shove: contested STR/DEX -> push 1 cell back + stagger (disadvantage)."""
+        if self.acted:
+            return "действие уже потрачено"
+        t = self.units.get(target_id)
+        if not t or t.down() or t.side == c.side:
+            return "не цель"
+        if self.dist(c, t) > c.reach:
+            return "для толчка нужно подойти вплотную"
+        self.acted = True
+        atk = self.rng.randint(1, 20) + max(c.str_mod, c.dex_mod)
+        dfn = self.rng.randint(1, 20) + max(t.str_mod, t.dex_mod)
+        if atk < dfn:
+            self._log(f"{c.name} толкает {t.name}, но тот устоял ({atk} против {dfn}).")
+            return None
+        t.status["staggered"] = 1
+        dx = 0 if t.x == c.x else (1 if t.x > c.x else -1)
+        dy = 0 if t.y == c.y else (1 if t.y > c.y else -1)
+        nx, ny = t.x + dx, t.y + dy
+        pushed = ""
+        if (dx or dy) and 0 <= nx < self.w and 0 <= ny < self.h \
+                and (nx, ny) not in self.obstacles and not self._occupied(nx, ny, ignore=t.id):
+            t.x, t.y = nx, ny
+            pushed = " и отбрасывает на шаг назад"
+        self._log(f"{c.name} сбивает {t.name} с ног{pushed} ({atk} против {dfn}) — цель ошеломлена.")
+        return None
+
+    def act_feint(self, c: Combatant, target_id: str) -> str | None:
+        """Tactical feint: contested DEX/CHA vs WIS -> advantage next strike + stagger target."""
+        if self.acted:
+            return "действие уже потрачено"
+        t = self.units.get(target_id)
+        if not t or t.down() or t.side == c.side:
+            return "не цель"
+        if self.dist(c, t) > max(c.range, 2):
+            return "слишком далеко для финта"
+        self.acted = True
+        atk = self.rng.randint(1, 20) + max(c.dex_mod, c.cha_mod)
+        dfn = self.rng.randint(1, 20) + t.wis_mod
+        if atk < dfn:
+            self._log(f"{c.name} делает ложный выпад, но {t.name} не ведётся ({atk} против {dfn}).")
+            return None
+        c.status["advantage"] = 2
+        t.status["staggered"] = 1
+        self._log(f"{c.name} обманывает {t.name} финтом ({atk} против {dfn}) — следующий удар с преимуществом.")
+        return None
+
+    def act_aim(self, c: Combatant) -> str | None:
+        """Steady aim (ranged only): spend all movement this turn for +3 to hit & +2 dmg on shot."""
+        if c.range <= 1:
+            return "прицеливаться можно только с дальнобойным оружием"
+        if self.moved > 0:
+            return "ты уже двигался в этот ход — стой на месте, чтобы прицелиться"
+        if c.status.get("aimed", 0) > 0:
+            return "ты уже прицелился"
+        self.moved = c.speed
+        c.status["aimed"] = 1
+        self._log(f"{c.name} замирает и берёт цель на мушку (+3 к попаданию, +2 к урону).")
+        return None
+
+    def act_use_consumable(self, c: Combatant, item_name: str, effects: list[str] | None = None) -> str | None:
+        """Spend combat action to drink/apply a consumable; caller applies state effects."""
+        if self.acted:
+            return "действие уже потрачено"
+        self.acted = True
+        eff = f" ({', '.join(effects)})" if effects else ""
+        self._log(f"{c.name} использует «{item_name}»{eff} [{c.hp}/{c.max_hp}].")
+        return None
+
+    def act_parley(self, c: Combatant, offer_gold: int = 0) -> str | None:
+        """Attempt truce/yield with sentient foes (CHA check; bloodied foes & coin lower DC)."""
+        if self.acted:
+            return "действие уже потрачено"
+        foes = [u for u in self.units.values() if u.side != c.side and not u.down()]
+        if not foes:
+            return "договариваться не с кем"
+        if not any(u.sentient for u in foes):
+            return "с ними не договориться — звери и нежить не торгуются"
+        self.acted = True
+        party = [u for u in self.units.values() if u.side == c.side and not u.down()]
+        hp_ratio = sum(u.hp for u in foes) / max(1, sum(u.max_hp for u in foes))
+        dc = 14
+        if hp_ratio < 0.35:
+            dc -= 5
+        elif hp_ratio < 0.65:
+            dc -= 3
+        if len(foes) > len(party):
+            dc += 2
+        if offer_gold > 0:
+            dc -= min(6, 1 + offer_gold // 5)
+        dc = max(5, dc)
+        roll = self.rng.randint(1, 20)
+        total = roll + c.cha_mod
+        bribe_s = f", предлагая {offer_gold} зм" if offer_gold > 0 else ""
+        if roll == 20 or (roll != 1 and total >= dc):
+            self.parley_outcome = {"gold": offer_gold, "roll": roll, "total": total, "dc": dc}
+            self._log(
+                f"{c.name} договаривается{bribe_s} ({total} против DC {dc}): "
+                "противники опускают оружие."
+            )
+            return None
+        self._log(
+            f"{c.name} пытается договориться{bribe_s} ({total} против DC {dc}), "
+            "но враги не слушают."
+        )
         return None
 
     def act_dodge(self, c: Combatant) -> str | None:
@@ -333,8 +489,10 @@ class Encounter:
 
     def view(self) -> dict:
         cur = self.current()
+        sentient_foes = any(u.side == "foes" and not u.down() and u.sentient for u in self.units.values())
         return {"w": self.w, "h": self.h, "obstacles": sorted(self.obstacles),
                 "units": [u.view() for u in self.units.values()],
                 "order": self.order, "turn": (cur.id if cur else None), "round": self.round,
                 "moved": self.moved, "acted": self.acted,
+                "sentient_foes": sentient_foes,
                 "status": self.status(), "log": self.log[-14:]}

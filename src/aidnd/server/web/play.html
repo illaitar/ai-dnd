@@ -369,10 +369,14 @@
   .cbright{flex:0 0 300px;display:flex;flex-direction:column;gap:10px}
   .cblog{flex:1;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);
     padding:10px 12px;font:12.5px/1.6 var(--serif);color:var(--dim)}
-  .cbbtns{display:flex;gap:8px;flex-wrap:wrap}
-  .cbbtns button{flex:1;padding:9px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);
-    color:var(--ink);font:500 12.5px var(--sans);cursor:pointer}
+  .cbbtns{display:flex;gap:6px;flex-wrap:wrap}
+  .cbbtns button{flex:1 1 auto;padding:7px 9px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);
+    color:var(--ink);font:500 12px var(--sans);cursor:pointer;white-space:nowrap}
   .cbbtns button:hover{border-color:var(--gold-dim);color:var(--gold)}
+  .cbbtns button.on{border-color:var(--gold);background:rgba(217,164,65,.18);color:var(--gold)}
+  .cbbtns button:disabled{opacity:.38;cursor:not-allowed}
+  .cbmeta{font-size:11px;color:var(--dim);display:flex;flex-wrap:wrap;gap:6px}
+  .cbmeta .tag{padding:2px 7px;border-radius:6px;border:1px solid var(--line2);background:var(--panel2)}
   .cbhead{font:600 14px var(--serif);color:var(--gold)}
   .cbsub{font-size:11.5px;color:var(--faint)}
   .boardjob{font-size:12px;padding:8px 10px;border:1px solid var(--gold-dim);border-radius:9px;
@@ -661,7 +665,20 @@
   </div>
   <div class="cbright">
     <div class="cbhead">ход: <span id="cbturn"></span> · раунд <span id="cbround"></span></div>
+    <div class="cbmeta" id="cbmeta"></div>
     <div class="cblog" id="cblog"></div>
+    <div class="cbbtns" id="cbtact">
+      <button data-m="attack" class="on" onclick="setCbMode('attack')" title="Обычный удар">удар</button>
+      <button data-m="heavy" onclick="setCbMode('heavy')" title="-2 к попаданию, +4 к урону">мощный</button>
+      <button data-m="shove" onclick="setCbMode('shove')" title="Оттолкнуть на 1 клетку и ошеломить">толчок</button>
+      <button data-m="feint" onclick="setCbMode('feint')" title="Обманный выпад: преимущество и +1d6 на следующий удар">финт</button>
+      <button id="cbaim" class="hidden" onclick="cbAct({type:'aim'})" title="Потратить шаг: +3 к попаданию, +2 к урону">прицел</button>
+    </div>
+    <div class="cbbtns hidden" id="cbcons"></div>
+    <div class="cbbtns hidden" id="cbparley">
+      <button onclick="cbAct({type:'parley'})" title="Попытаться договориться (Харизма)">договориться</button>
+      <button id="cbbribe" onclick="cbAct({type:'parley',gold:5})" title="Предложить 5 зм за перемирие">откуп 5 зм</button>
+    </div>
     <div class="cbbtns">
       <button onclick="cbAct({type:'dodge'})">защита</button>
       <button onclick="openMagic()" style="color:var(--gold);border-color:var(--gold-dim)">&#10022; чары</button>
@@ -1735,16 +1752,61 @@ async function marketTrade(act,key){await asTurn(async()=>{
   if(r.coins!=null)setCoins(r.coins);
   renderMarket(await api('/api/play/market'));
 });}
-function openCombat(cb,head){CB=cb;$('cbname').textContent=(head&&head.name)||'Бой';
+let CB_MODE='attack', CB_CONS=[], CB_COINS=0;
+function setCbMode(m){
+  CB_MODE=m;
+  document.querySelectorAll('#cbtact button[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  renderCombatHint();
+}
+function renderCombatHint(){
+  if(!CB)return;
+  const me=CB.units.find(u=>u.id==='pc');
+  const labels={attack:(me&&me.range>1)?('выстрел (дальность '+me.range+')'):'удар',
+    heavy:'мощный удар (−2 к попаданию, +4 урон)',shove:'толчок (вплотную)',feint:'финт (преимущество на след. удар)'};
+  $('cbhint').textContent='клик по клетке — шаг · клик по врагу — '+(labels[CB_MODE]||'удар');
+}
+async function openCombat(cb,head){CB=cb;CB_MODE='attack';
+  $('cbname').textContent=(head&&head.name)||'Бой';
   $('cbsub').textContent=(head&&head.sub)||'';
-  $('combat').classList.remove('hidden');renderCombat();}
-function closeCombat(){$('combat').classList.add('hidden');CB=null;refreshInv();renderJobs();}
+  $('combat').classList.remove('hidden');
+  setCbMode('attack');
+  renderCombat();
+  const st=await api('/api/play/combat');
+  if(st&&st.active){CB_CONS=st.consumables||[];if(st.coins!=null)CB_COINS=st.coins;renderCombat();}
+}
+function closeCombat(){$('combat').classList.add('hidden');CB=null;CB_CONS=[];CB_MODE='attack';refreshInv();renderJobs();}
 function renderCombat(){
   if(!CB)return;
   $('cbturn').textContent=(CB.units.find(u=>u.id===CB.turn)||{}).name||'—';
   $('cbround').textContent=CB.round;
   $('cblog').innerHTML=CB.log.map(l=>'<div>'+esc(l)+'</div>').join('');
   $('cblog').scrollTop=$('cblog').scrollHeight;
+  const stNames={staggered:'ошеломлён',aimed:'прицел',advantage:'преим.',bound:'связан',asleep:'спит',afraid:'испуган'};
+  const me=CB.units.find(u=>u.id==='pc');
+  const tags=[];
+  if(me){
+    tags.push('HP '+me.hp+'/'+me.max_hp);
+    tags.push('шаг '+Math.max(0,me.speed-(CB.moved||0))+'/'+me.speed);
+    Object.keys(me.status||{}).forEach(k=>tags.push(stNames[k]||k));
+  }
+  $('cbmeta').innerHTML=tags.map(t=>'<span class="tag">'+esc(t)+'</span>').join('');
+  const aimBtn=$('cbaim');
+  if(me&&me.range>1){
+    aimBtn.classList.remove('hidden');
+    aimBtn.disabled=!!(CB.moved>0||(me.status&&me.status.aimed));
+  } else aimBtn.classList.add('hidden');
+  const consEl=$('cbcons');
+  if(CB_CONS.length){
+    consEl.classList.remove('hidden');
+    consEl.innerHTML=CB_CONS.slice(0,3).map(it=>
+      `<button data-iid="${esc(it.id)}" onclick="cbAct({type:'use_item',item:this.dataset.iid})" style="color:#5db07a;border-color:rgba(93,176,122,.4)">&#9879; ${esc(it.name)}</button>`
+    ).join('');
+  } else {consEl.classList.add('hidden');consEl.innerHTML='';}
+  const parEl=$('cbparley');
+  if(CB.sentient_foes){
+    parEl.classList.remove('hidden');
+    $('cbbribe').disabled=CB_COINS<5;
+  } else parEl.classList.add('hidden');
   const svg=$('cbsvg'),W=CB.w,H=CB.h;
   const r=svg.getBoundingClientRect(),cell=Math.min(r.width/W,r.height/H);
   svg.setAttribute('viewBox',`0 0 ${W*40} ${H*40}`);
@@ -1755,9 +1817,10 @@ function renderCombat(){
   CB.obstacles.forEach(([x,y])=>g+=`<rect x="${x*40+4}" y="${y*40+4}" width="32" height="32" rx="5" fill="#2c3140"/>`);
   CB.units.forEach(u=>{
     if(u.fled||(!u.alive))return;
-    const cx=u.x*40+20,cy=u.y*40+20,col=u.side==='party'?'#d9a441':'#c25450';
+    const cx=u.x*40+20,cy=u.y*40+20,col=u.side==='party'?(u.id==='pc'?'#d9a441':'#5db07a'):'#c25450';
     const ring=u.id===CB.turn?`<circle cx="${cx}" cy="${cy}" r="17" fill="none" stroke="#ffe6a8" stroke-width="2" opacity=".8"/>`:'';
-    g+=`${ring}<circle class="cbu" data-id="${u.id}" cx="${cx}" cy="${cy}" r="13" fill="${col}" stroke="#12151c" stroke-width="2" style="cursor:pointer"/>
+    const stag=(u.status&&u.status.staggered)?`<circle cx="${cx}" cy="${cy}" r="15" fill="none" stroke="#e2a04f" stroke-width="1.5" stroke-dasharray="3 3"/>`:'';
+    g+=`${ring}${stag}<circle class="cbu" data-id="${u.id}" cx="${cx}" cy="${cy}" r="13" fill="${col}" stroke="#12151c" stroke-width="2" style="cursor:pointer"/>
        <text x="${cx}" y="${cy+4}" text-anchor="middle" font-size="12" fill="#15120a" style="pointer-events:none">${esc((u.name[0]||'?').toUpperCase())}</text>
        <rect x="${cx-14}" y="${cy-21}" width="28" height="4" fill="#12151c"/>
        <rect x="${cx-14}" y="${cy-21}" width="${Math.max(0,28*u.hp/u.max_hp)}" height="4" fill="${u.side==='party'?'#5db07a':'#d9615a'}"/>`;
@@ -1766,17 +1829,16 @@ function renderCombat(){
   svg.querySelectorAll('.cbcell').forEach(e=>e.addEventListener('click',()=>cbAct({type:'move',x:+e.dataset.x,y:+e.dataset.y})));
   svg.querySelectorAll('.cbu').forEach(e=>e.addEventListener('click',ev=>{ev.stopPropagation();
     const u=CB.units.find(x=>x.id===e.dataset.id);
-    if(u&&u.side==='foes')cbAct({type:'attack',target:u.id});}));
-  const me=CB.units.find(u=>u.id==='pc');
-  $('cbhint').textContent=(me&&me.range>1)
-    ? ('клик по клетке — шаг · клик по врагу — выстрел (дальность '+me.range+')')
-    : 'клик по клетке — шаг · клик по врагу — удар';
+    if(u&&u.side==='foes'){const m=CB_MODE;CB_MODE='attack';setCbMode('attack');cbAct({type:m,target:u.id});}}));
+  renderCombatHint();
 }
 async function cbAct(a){await asTurn(async()=>{
   if(!CB)return;
   const r=await api('/api/play/combat_act',a);
   if(!r||r.llm_error||r.limited)return;
   if(r.error){const el=$('cblog');el.innerHTML+='<div style="color:var(--red)">'+esc(r.error)+'</div>';el.scrollTop=el.scrollHeight;}
+  if(r.consumables)CB_CONS=r.consumables;
+  if(r.coins!=null){CB_COINS=r.coins;setCoins(r.coins);}
   if(r.combat){CB=r.combat;renderCombat();}
   if(r.hp!=null)setHp(r.hp);
   if(r.gt!=null){GT=r.gt;setClock();}

@@ -46,6 +46,7 @@ from aidnd.server.play.engine.core import (
 )
 from aidnd.server.play.mechanics.contracts import _ct_advance, _ct_cur, _sift_maybe_close
 from aidnd.server.play.mechanics.items import (
+    _apply_consumable,
     _merchant_restock,
     _pc_coins,
     _pool_add_new,
@@ -603,6 +604,28 @@ def _duel_wrapup(
             else "Ты повержен и валяешься в грязи."
         )
         _pc_remember(f"проиграл драку {p.name}", 0.8, about=[pid])
+    elif status == "parley" and p:
+        gold = int((enc.parley_outcome or {}).get("gold") or 0)
+        if gold > 0:
+            paid = min(gold, _pc_coins(ctx=mctx))
+            if paid > 0:
+                st.purse_add(wid, "pc", -paid)
+                st.purse_add(wid, pid, paid)
+        rel = p.state.rel(PLAYER)
+        rel["affinity"] = max(rel["affinity"] - 0.1, -0.4)
+        p.state.memory.add(
+            "мы сцепились, но договорились разойтись миром"
+            + (f" (откуп {gold} зм)" if gold > 0 else ""),
+            _mt(),
+            0.7,
+            about=[PLAYER],
+        )
+        _npc_save(pid)
+        _pc_remember(f"договорился разойтись миром с {p.name}", 0.5, about=[pid])
+        out["narr"].append(
+            f"{p.name} опускает оружие — вы расходитесь миром"
+            + (f" (ты отдал {gold} зм)." if gold > 0 else ".")
+        )
     elif p:
         p.state.memory.add("чужак напал на меня и сбежал", _mt(), 0.8, about=[PLAYER])
         _npc_save(pid)
@@ -654,6 +677,31 @@ def _droom_wrapup(
                     wid, ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
                 )
             out["coins"] = _pc_coins(ctx=mctx)
+    elif stt == "parley":
+        gold = int((enc.parley_outcome or {}).get("gold") or 0)
+        if gold > 0:
+            paid = min(gold, _pc_coins(ctx=mctx))
+            if paid > 0:
+                st.purse_add(wid, "pc", -paid)
+        out["narr"].append(
+            "Противники опускают оружие и отступают — проход свободен"
+            + (f" (откуп {gold} зм)." if gold > 0 else ".")
+        )
+        out["coins"] = _pc_coins(ctx=mctx)
+        if st_d.get("inc") and cb["droom"] == st_d["d"]["goal"]:
+            from aidnd.server.play.engine.incidents import incident_resolve
+
+            out["narr"] += incident_resolve(st_d["inc"], [])
+            ct = next(
+                (c for c in st.contracts(wid, "active") if c.get("target") == st_d["inc"]),
+                None,
+            )
+            if ct:
+                st.save_contract(
+                    wid, ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
+                )
+            _pc_remember("уладил дело миром без лишней крови", 0.7)
+            out["coins"] = _pc_coins(ctx=mctx)
     else:
         out["narr"].append("Ты пятишься из комнаты — они не преследуют дальше своих стен.")
     _pc_save()
@@ -678,13 +726,16 @@ def _combat_wrapup(
         return _duel_wrapup(enc, cb, ctx=mctx) if explicit else _duel_wrapup(enc, cb)
     if isinstance(cb, dict) and cb.get("droom") is not None:
         dng = sess.get("dungeon")
-        if dng is not None and enc.status() == "won":
+        if dng is not None and enc.status() in ("won", "parley"):
             dng["cleared"].add(cb["droom"])
-            for pid in (dng.pop("fall_pending", {}) or {}).get(cb["droom"], []):
-                st.flag_set(wid, f"dead|{pid}")
-                _contract_on_death(pid, ctx=mctx) if explicit else _contract_on_death(pid)
-                (sess.get("crof") or {}).pop(pid, None)
-                (sess.get("people") or {}).pop(pid, None)
+            if enc.status() == "won":
+                for pid in (dng.pop("fall_pending", {}) or {}).get(cb["droom"], []):
+                    st.flag_set(wid, f"dead|{pid}")
+                    _contract_on_death(pid, ctx=mctx) if explicit else _contract_on_death(pid)
+                    (sess.get("crof") or {}).pop(pid, None)
+                    (sess.get("people") or {}).pop(pid, None)
+            else:
+                (dng.get("fall_pending") or {}).pop(cb["droom"], None)
         if "lair" not in cb:
             return _droom_wrapup(enc, cb, ctx=mctx) if explicit else _droom_wrapup(enc, cb)
     l = cb["lair"] if isinstance(cb, dict) and "lair" in cb else cb
@@ -731,6 +782,40 @@ def _combat_wrapup(
                 if up:
                     out["narr"].append(up)
         _pc_remember(f"зачистил {l['name']}", 0.7)
+    elif status == "parley":
+        gold = int((enc.parley_outcome or {}).get("gold") or 0)
+        if gold > 0:
+            paid = min(gold, _pc_coins(ctx=mctx))
+            if paid > 0:
+                st.purse_add(wid, "pc", -paid)
+        st.flag_set(wid, f"cleared|{l['id']}")
+        out["narr"].append(
+            f"Переговоры удались: обитатели {l['name']} складывают оружие и уходят"
+            + (f" (откуп {gold} зм)." if gold > 0 else ".")
+        )
+        ct = next(
+            (
+                c
+                for c in st.contracts(wid, "active")
+                if c.get("kind") == "clear" and c.get("target") == l["id"]
+            ),
+            None,
+        )
+        if ct:
+            reward = min(ct["reward"], st.purse_get(wid, "guild"))
+            st.purse_add(wid, "guild", -reward)
+            total = st.purse_add(wid, "pc", reward)
+            st.save_contract(
+                wid, ct["id"], "done", {k: v for k, v in ct.items() if k not in ("id", "status")}
+            )
+            out["narr"].append(f"Заказ гильдии закрыт миром: +{reward} зм (кошель: {total}).")
+            b = _pc_badge(ctx=mctx)
+            if b and b[2] == "pc":
+                st.flag_set(wid, "guild_closed|pc", str(_guild_closed(ctx=mctx) + 1))
+                up = _guild_promote(ctx=mctx)
+                if up:
+                    out["narr"].append(up)
+        _pc_remember(f"уладил дело в {l['name']} переговорами", 0.7)
     elif status == "lost":
         cut = _pc_coins(ctx=mctx) // cfg_pb["defeat_coin_cut"]
         if cut:
@@ -750,6 +835,23 @@ def _combat_wrapup(
     return out
 
 
+def _pc_combat_consumables(
+    *,
+    session=None,
+    store=None,
+    pb=None,
+    ctx: MechanicsContext | None = None,
+) -> list[dict]:
+    """Consumables currently in the player's bag (for quick in-combat use)."""
+    _sess, st, _cfg_pb, wid = _ctx(ctx, session=session, store=store, pb=pb)
+    out = []
+    for r in st.inventory(wid, "pc"):
+        it = st.get_item(r["item_id"])
+        if it and it.get("kind") == "consumable":
+            out.append({"id": it["id"], "name": it["name"]})
+    return out
+
+
 @router.get("/api/play/combat")
 def combat_state():
     cb = _S.get("combat")
@@ -761,6 +863,8 @@ def combat_state():
         "head": cb.get("head") or {},
         "lair": cb.get("lair"),
         "hp": _pc_hp(),
+        "coins": _pc_coins(),
+        "consumables": _pc_combat_consumables(),
     }
 
 
@@ -773,15 +877,50 @@ async def combat_act(request: Request):
     b = await request.json()
     cur = enc.current()
     err = None
+    a = b.get("type")
     if cur and cur.id == "pc" and cur.incapacitated():
         enc._log(f"{cur.name} {'связан' if cur.status.get('bound') else 'спит'} — ход потерян.")
         enc.end_turn()
     elif cur and cur.id == "pc":
-        a = b.get("type")
         if a == "move":
             err = enc.act_move(cur, int(b.get("x", cur.x)), int(b.get("y", cur.y)))
         elif a == "attack":
             err = enc.act_attack(cur, str(b.get("target")))
+        elif a == "heavy":
+            err = enc.act_heavy(cur, str(b.get("target")))
+        elif a == "shove":
+            err = enc.act_shove(cur, str(b.get("target")))
+        elif a == "feint":
+            err = enc.act_feint(cur, str(b.get("target")))
+        elif a == "aim":
+            err = enc.act_aim(cur)
+        elif a == "use_item":
+            iid = str(b.get("item") or "")
+            it = _store().get_item(iid) if iid else None
+            in_bag = bool(
+                it and any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc"))
+            )
+            if not it or not in_bag:
+                err = "нет такого предмета в сумке"
+            elif it.get("kind") != "consumable":
+                err = f"«{it['name']}» нельзя выпить в бою"
+            elif enc.acted:
+                err = "действие уже потрачено"
+            else:
+                _pc_hp(set_to=max(0, cur.hp))
+                fx = _apply_consumable(it)
+                _store().inv_move(_wid(), iid, "used")
+                _pc_save()
+                err = enc.act_use_consumable(cur, it["name"], fx)
+        elif a == "parley":
+            try:
+                gold = max(0, int(b.get("gold") or 0))
+            except (TypeError, ValueError):
+                gold = 0
+            if gold > _pc_coins():
+                err = f"в кошеле нет {gold} зм"
+            else:
+                err = enc.act_parley(cur, offer_gold=gold)
         elif a == "dodge":
             err = enc.act_dodge(cur)
         elif a == "flee":
@@ -793,13 +932,20 @@ async def combat_act(request: Request):
                 "combat": enc.view(),
                 "error": (
                     f"неизвестное действие «{a}» — принимаются: "
-                    "move {x,y}, attack {target}, dodge, flee, end"
+                    "move {x,y}, attack|heavy|shove|feint {target}, aim, use_item {item}, "
+                    "parley {gold?}, dodge, flee, end"
                 ),
             }
         if err:
-            return {"combat": enc.view(), "error": err}
-        if a in ("attack", "dodge", "flee"):
-            enc.end_turn()
+            return {
+                "combat": enc.view(),
+                "error": err,
+                "consumables": _pc_combat_consumables(),
+                "coins": _pc_coins(),
+            }
+        if a in ("attack", "heavy", "shove", "feint", "use_item", "parley", "dodge", "flee"):
+            if enc.status() == "active":
+                enc.end_turn()
     guard = 0
     while guard < 80:
         if enc.foes_cleared() and enc.next_wave():
@@ -816,7 +962,13 @@ async def combat_act(request: Request):
     pc_u = enc.units.get("pc")
     if pc_u:
         _pc_hp(set_to=max(0, pc_u.hp))
-    return {"combat": enc.view(), "hp": _pc_hp(), "gt": _gt()}
+    return {
+        "combat": enc.view(),
+        "hp": _pc_hp(),
+        "coins": _pc_coins(),
+        "consumables": _pc_combat_consumables(),
+        "gt": _gt(),
+    }
 
 
 def _npc_delves(

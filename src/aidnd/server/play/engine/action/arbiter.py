@@ -4,7 +4,7 @@ Code declares primitives: the PRIMITIVES registry — sole source of truth (verb
 Arbiter prompt is GENERATED from the registry: add primitive = one entry, no more hand-written
 verb lists in prose. Context assembler feeds arbiter MAXIMUM scene facts (people, containers, bag,
 zones, nearby items, city locations, time) — arbiter parses intent and goals itself; executors
-(primitive×manner×gates) live in handlers/freeform._attempt.
+(primitive×manner×gates) live in action/attempt.py and action/verbs/*.
 
 Key functions
 -------------

@@ -40,15 +40,16 @@ src/aidnd/
         scene/      view (_scene_dict) · vision (look / fog / _watch_check)
         narrator/   voice (_voice · DM) · snapshot (_dm_snapshot) · lookup (_world_lookup) · scene_digest
         sound/      audibility · fidelity (cutout) · ambient  (Pillar 1, docs/sound-attention.md)
-        action/     arbiter (PRIMITIVES · resolve · context assembler)
+        action/     arbiter (PRIMITIVES · resolve · context assembler) · attempt (_attempt · _run_plan) ·
+                    verbs/ (move · take · items · social · combat)
         loop/       tick (_world_tick) · routine (Ring B) · live/ (build · conductor · gossip · trade · helpers)
         quests/     pipeline · seeds · casting · offer · director · foreshadow · twist · framing ·
                     salience · bridge (Milestone→journal)   (docs/quests.md)
         world.py    (210) thin re-export facade over loop/live/ + handlers/contracts + worldbuild/scene
         core.py     (425) thin re-export shim over session/ + pc/  ·  resolve.py (35) facade → action+narrator
         convo · economy · incidents · geo · journal · worldsim · zones · open_hours
-      handlers/     act(freeform) · travel · observe · inventory · trade · board · contracts · dungeon · magic ·
-                    crime · dialogue · misc   (freeform.py 653 still holds _attempt + verb executors)
+      handlers/     act(freeform, 169 facade) · travel · observe · inventory · trade · board · contracts ·
+                    dungeon · magic · crime · dialogue · misc
       mechanics/    combat · contracts · deals · haggle · items
 bench/              harness · llmtap · snapshot · trace   (end-to-end bench, Increment 1 only — docs/bench.md)
 scripts/            peoplegen · depgen · furnish · backfill_centroids · bench …
@@ -59,9 +60,9 @@ scripts/            peoplegen · depgen · furnish · backfill_centroids · benc
 1. **`engine/world.py` → `loop/live/` (DONE ✔):** Ring A live conductor split into `loop/live/`
    (`build`, `conductor`, `gossip`, `trade`, `helpers`) and `handlers/contracts.py`; `world.py` is
    now a thin re-export facade.
-2. **`handlers/freeform.py` — ~730 lines.** Still holds `_attempt` (the primitive×manner executor) and
-   the per-verb gates. Target: `action/attempt.py` + `action/verbs/*` (one executor per verb). The
-   arbiter half (`resolve`) already lives in `action/arbiter.py`.
+2. **`handlers/freeform.py` → `action/attempt.py` + `action/verbs/*` (DONE ✔):** `_attempt`,
+   `_run_plan`, and per-verb executors (`move`, `take`, `items`, `social`, `combat`) now live
+   under `engine/action/`; `handlers/freeform.py` is a thin HTTP handler + compatibility facade.
 3. **`_S` — untyped dict-blob** behind the `session/state.py` proxy, touched from many functions;
    LLM outputs are still raw dicts. Target: a **typed `Session`** and a single `inference/schemas.py`
    boundary (pydantic schemas of every LLM output: Intent/Verdict/Consequence/NpcDecision/SpellLaw/

@@ -4,7 +4,7 @@ Facade: arbiter (PRIMITIVES, prompt, context assembly, resolve/normalize) now li
 action/arbiter.py — re-imported here so existing importers are untouched. Context assembler
 feeds arbiter MAXIMUM scene facts (people, containers, bag, zones, nearby items, city locations,
 time) — arbiter parses intent and goals itself; executors (primitive×manner×gates) live in
-handlers/freeform._attempt.
+action/attempt.py and action/verbs/*.
 
 Key functions
 -------------

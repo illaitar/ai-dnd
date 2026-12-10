@@ -650,7 +650,7 @@ def prog_view(
                     "title": "Скрытое деяние",
                     "desc": "Соверши нечто особенное, чтобы раскрыть.",
                     "category": ad.category,
-                    "icon": "question",
+                    "icon": "padlock",
                     "unlocked": False,
                     "hidden": True,
                 }

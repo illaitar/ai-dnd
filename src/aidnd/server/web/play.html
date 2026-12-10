@@ -581,14 +581,19 @@ const $=id=>document.getElementById(id);
 let mode='explore', cur=null, SCENE={here:[],ambient:{}}, CARD=null;
 const api=async(u,b)=>{
   const r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});
-  if(r.status===401){location.href='/login?next=/play';return {};}
+  if(r.status===401){location.href='/login?next=/play';return {error:'требуется вход'};}
   if(r.status===402){const d=await r.json().catch(()=>({}));
     try{push('sys','<span style="color:var(--red)">'+esc(d.detail||'дневной лимит исчерпан')+'</span>');}catch(e){}
     return {limited:true};}
   if(r.status===502||r.status===503){const d=await r.json().catch(()=>({}));
-    try{push('sys','<span style="color:var(--red)">'+esc((d.narr&&d.narr[0])||'рассказчик недоступен — повтори действие')+'</span>');}catch(e){}
+    try{push('sys','<span style="color:var(--red)">'+esc((d.narr&&d.narr[0])||d.detail||'рассказчик недоступен — повтори действие')+'</span>');}catch(e){}
     return {llm_error:true};}
-  return r.json();
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok){
+    const msg=data.error||data.detail||('ошибка сервера ('+r.status+')');
+    return {error:msg};
+  }
+  return data;
 };
 const esc=s=>String(s==null?'':s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 const byId=id=>SCENE.here.find(x=>x.id===id)||{name:id,init:'?',color:'#8a6fae'};
@@ -649,7 +654,8 @@ function setView(name){
   if(name===VIEW&&name!=='explore'&&name!=='dialogue')name='explore';  // re-trigger a focus toggles back
   morphTo(()=>{
     VIEW=name;
-    document.body.className='view-'+name;
+    document.body.classList.remove('view-explore','view-dialogue','view-map','view-inv','view-magic','view-journal');
+    document.body.classList.add('view-'+name);
     const wp={inv:'invpanel',magic:'magicpanel',journal:'journalpanel'}[name]||'mapwrap';  // which work panel fills the left column
     ['mapwrap','invpanel','magicpanel','journalpanel'].forEach(id=>{const e=$(id);if(e)e.classList.toggle('on',id===wp);});
   });
@@ -854,7 +860,8 @@ async function goNow(){
   if(mode==='dialogue')endTalk();
   $('gobtn').classList.add('hidden');
   const r=await api('/api/play/move',{to:id});
-  if(r.error){push('sys',r.error);clearSel();return;}
+  if(!r||r.llm_error||r.limited){clearSel();return;}
+  if(r.error){push('sys',esc(r.error));clearSel();return;}
   const path=r.path||[];
   if(path.length){const d=path[path.length-1];showDest(d[0],d[1]);}
   await walk(path);
@@ -865,22 +872,24 @@ async function goNow(){
   pushFeed(r.feed);
   (r.address||[]).forEach(a=>{const el=npcMsg(a.npc,a.text,'— тебе',a.who);el.style.cursor='pointer';el.onclick=()=>talk(a.npc);});
   MAP.loc=r.loc;SCENE=r;BOARD=null;renderAmb();renderWays();  // renderWays repaints the player marker (SCENE now fresh)
-  api('/api/play/scene').then(s2=>{SCENE=s2;if(s2.guild_board)BOARD={jobs:s2.guild_board,news:s2.guild_news};renderLoc(s2.location);renderWays();setHp(s2.hp,s2.max_hp);setMana(s2.mana,s2.mana_cap,s2.fatigue);});
+  api('/api/play/scene').then(s2=>{if(!s2||!s2.location)return;SCENE=s2;if(s2.guild_board)BOARD={jobs:s2.guild_board,news:s2.guild_news};renderLoc(s2.location);renderWays();setHp(s2.hp,s2.max_hp);setMana(s2.mana,s2.mana_cap,s2.fatigue);});
   $('locname').textContent=r.location.name;$('here-lbl').textContent='· '+(r.moved||r.location.name);
   renderLoc(r.location);
   if(r.stopped==='sign'){
     push('narr','По пути тебе бросается в глаза вывеска.');
+    const rem=Number(r.remaining)||0;
     push('sys',`<div class="ctcard">Вывеска: <b>${esc(r.sign.name)}</b>. Занести на карту?
       <div class="acts" style="justify-content:center;margin-top:6px">
-        <button onclick="signAck('${r.sign.bid}',true,${r.remaining})">на карту</button>
-        <button onclick="signAck('${r.sign.bid}',false,${r.remaining})">пройти мимо</button></div></div>`);
+        <button data-bid="${esc(r.sign.bid)}" data-rem="${rem}" onclick="signAck(this.dataset.bid,true,+this.dataset.rem)">на карту</button>
+        <button data-bid="${esc(r.sign.bid)}" data-rem="${rem}" onclick="signAck(this.dataset.bid,false,+this.dataset.rem)">пройти мимо</button></div></div>`);
   }else if(r.stopped==='event'){
     push('narr',esc(r.event));
+    const rem=Number(r.remaining)||0;
     push('sys',`<div class="acts" style="justify-content:center">
       <button onclick="push('sys','Ты задерживаешься посмотреть.')">вмешаться</button>
-      <button onclick="contMove(${r.remaining})">пройти мимо</button></div>`);
+      <button data-rem="${rem}" onclick="contMove(+this.dataset.rem)">пройти мимо</button></div>`);
   }else{
-    push('narr','Ты доходишь до «'+(r.moved||r.location.name)+'» ('+fmtClock(GT).split(', ')[1]+').');
+    push('narr','Ты доходишь до «'+esc(r.moved||r.location.name)+'» ('+esc(fmtClock(GT).split(', ')[1])+').');
   }
   if(r.live_pending)reactLive();   // arrived — the spot is already on screen; NPC reactions stream in
 }
@@ -911,7 +920,7 @@ function faceHtml(n){
   const cls='face'+((n.portrait||known)?'':' unk')+(cur===n.id?' cur':'');
   const st=(n.portrait||!known)?'':` style="background:${n.color}"`;
   return `<span class="${cls}"${st} title="${esc(n.name)}${known?(' · '+esc(n.role)):''}"
-    onclick="openNpcCard('${n.id}')">${inner}</span>`;
+    data-nid="${esc(n.id)}" onclick="openNpcCard(this.dataset.nid)">${inner}</span>`;
 }
 function renderAmb(){
   const a=SCENE.ambient||{};
@@ -969,7 +978,7 @@ function applyWorld(r){
 // the slow half of a move: NPCs think/talk. Runs async so entering never blocks rendering,
 // but it IS still the same turn — busyOn keeps other actions locked until the world settles.
 async function reactLive(){
-  if(mode!=='explore'||LIVEBUSY)return;
+  if(LIVEBUSY)return;
   LIVEBUSY=true;busyOn();
   const el=thinkingMsg();
   try{const r=await api('/api/play/live',{});el.remove();applyWorld(r);}
@@ -1038,6 +1047,7 @@ async function newWorld(){
   }
 }
 function showDice(d){
+  if(showDice._iv){clearInterval(showDice._iv);showDice._iv=null;}
   const box=$('d20box'),txt=$('dtxt'),wrap=$('dicewrap');
   wrap.classList.add('on');
   box.innerHTML=`<svg viewBox="0 0 60 60"><polygon points="30,3 55,17 55,43 30,57 5,43 5,17"
@@ -1046,10 +1056,12 @@ function showDice(d){
     font-size="20" font-weight="700" fill="#e9e6dd" id="dnum"></text></svg>`;
   box.classList.remove('rolling');void box.offsetWidth;box.classList.add('rolling');
   txt.innerHTML='<b>…</b>';
-  let t=0;const iv=setInterval(()=>{
-    document.getElementById('dnum').textContent=1+Math.floor(Math.random()*20);
-    if(++t>7){clearInterval(iv);
-      document.getElementById('dnum').textContent=d.roll;
+  let t=0;showDice._iv=setInterval(()=>{
+    const dn=document.getElementById('dnum');
+    if(!dn){clearInterval(showDice._iv);showDice._iv=null;return;}
+    dn.textContent=1+Math.floor(Math.random()*20);
+    if(++t>7){clearInterval(showDice._iv);showDice._iv=null;
+      dn.textContent=d.roll;
       txt.innerHTML=`${esc(d.label||'бросок')}<br><b>${d.roll}</b>${d.mod?((d.mod>0?' + ':' − ')+Math.abs(d.mod)):''}`
         +` = <b>${d.total}</b> против СЛ ${d.dc} — <span class="${d.ok?'ok':'fail'}">${d.ok?'успех':'провал'}</span>`;}
   },110);
@@ -1112,6 +1124,7 @@ async function talkNow(id){
   const wt=thinkingMsg();
   const n=await api('/api/play/talk',{npc:id});
   wt.remove();
+  if(!n||n.llm_error||n.limited){endTalk();return;}
   if(n.error){push('sys',esc(n.error));endTalk();return;}
   if(n.gt!=null){GT=n.gt;setClock();}
   CARD=n;renderBag();
@@ -1122,7 +1135,7 @@ async function talkNow(id){
     const rw=ct.reward_name?('вещь: '+esc(ct.reward_name)):(ct.reward+' зм');
     npcMsg(id,ct.pitch,'— у него к тебе дело');
     push('sys',`<div class="ctcard"><b>Уговор:</b> ${kd[ct.kind]||'сделать'} «${esc(ct.want||ct.target_name)}» <span class="ctw">(${esc(ct.where)})</span> · награда ${rw}
-      <div class="acts" style="justify-content:center;margin-top:6px"><button onclick="acceptContract('${ct.id}',this)">взяться</button></div></div>`);
+      <div class="acts" style="justify-content:center;margin-top:6px"><button data-cid="${esc(ct.id)}" onclick="acceptContract(this.dataset.cid,this)">взяться</button></div></div>`);
   }
   npcMsg(id,n.line);
   if(n.gnaw)push('sys',`<div class="hint" style="color:var(--dim)">— его гложет: ${esc(n.gnaw)}</div>`);
@@ -1144,6 +1157,7 @@ async function converseNow(text){
   const el=npcMsg(id,'…');
   el.querySelector('.tx').innerHTML='<span class="dots">…</span>';
   const r=await api('/api/play/say',{npc:id,text});
+  if(!r||r.llm_error||r.limited){el.remove();return;}
   if(r.error){el.querySelector('.tx').textContent=r.error;return;}
   if(r.gt!=null){GT=r.gt;setClock();}
   setCoins(r.coins);
@@ -1156,7 +1170,7 @@ async function converseNow(text){
     const kd={bring:'добыть',deliver:'отнести',visit:'наведаться',befriend:'расположить к себе',dead:'покончить с'};
     const rw=ct.reward_name?('вещь: '+esc(ct.reward_name)):(ct.reward+' зм');
     push('sys',`<div class="ctcard"><b>Уговор:</b> ${kd[ct.kind]||'сделать'} «${esc(ct.want||ct.target_name)}» <span class="ctw">(${esc(ct.where)})</span> · награда ${rw}
-      <div class="acts" style="justify-content:center;margin-top:6px"><button onclick="acceptContract('${ct.id}',this)">взяться</button></div></div>`);
+      <div class="acts" style="justify-content:center;margin-top:6px"><button data-cid="${esc(ct.id)}" onclick="acceptContract(this.dataset.cid,this)">взяться</button></div></div>`);
   }
   if(CARD)Object.assign(CARD,{aff:r.aff,trust:r.trust,fear:r.fear,emotion:r.emotion});
   if(r.portrait&&byId(id)){byId(id).portrait=r.portrait;}
@@ -1211,8 +1225,10 @@ api('/api/play/scene').then(s=>{
   if(s.city){$('locdist').textContent=s.city;}   // city shown in the UI, not in the browser tab
   if(s.location){$('locname').textContent=s.location.name;renderLoc(s.location);}
   const a0=s.ambient||{};
-  push('narr',s.location.name+'. '+[a0.time,a0.weather,a0.mood].filter(Boolean).join(', ')+'. '
-    +((s.here&&s.here.length)?('Здесь: '+s.here.length+' чел.'):'Никого.'));
+  if(s.location){
+    push('narr',esc(s.location.name)+'. '+esc([a0.time,a0.weather,a0.mood].filter(Boolean).join(', '))+'. '
+      +((s.here&&s.here.length)?('Здесь: '+s.here.length+' чел.'):'Никого.'));
+  }
   if(s.watch)renderWatch(s.watch);
   if(s.here&&s.here.length)reactLive();                // wake the scene on arrival: indicator + one live tick
 });
@@ -1238,15 +1254,16 @@ function bagItem(it){
   const mk=(it.make&&it.make.mark)?` · клеймо «${esc(it.make.mark)}»`:'';
   const mods=(it.mods&&it.mods.length)?` · <span class="imod">${it.mods.map(m=>esc(m.target)+(m.amount?('+'+m.amount):'')).join(' ')}</span>`:'';
   const canRepair=it.condition&&it.condition.ratio<1&&mode==='dialogue'&&CARD&&CARD.crafter;
-  const acts=[`<button onclick="itemAct('${it.id}','inspect')">осмотреть</button>`];
-  if(it.kind==='consumable'||it.enchant)acts.push(`<button onclick="itemAct('${it.id}','use')">применить</button>`);
-  else if(it.condition)acts.push(`<button onclick="itemAct('${it.id}','use')">испытать</button>`);
-  if(canRepair)acts.push(`<button onclick="itemAct('${it.id}','repair')">починить</button>`);
+  const iid=esc(it.id);
+  const acts=[`<button data-id="${iid}" onclick="itemAct(this.dataset.id,'inspect')">осмотреть</button>`];
+  if(it.kind==='consumable'||it.enchant)acts.push(`<button data-id="${iid}" onclick="itemAct(this.dataset.id,'use')">применить</button>`);
+  else if(it.condition)acts.push(`<button data-id="${iid}" onclick="itemAct(this.dataset.id,'use')">испытать</button>`);
+  if(canRepair)acts.push(`<button data-id="${iid}" onclick="itemAct(this.dataset.id,'repair')">починить</button>`);
   if(mode==='dialogue'&&CARD&&CARD.crafter&&it.kind!=='key')
     acts.push(OFFERS[it.id]!=null
-      ?`<button class="sellb" onclick="doSell('${it.id}')">&#10003; отдать за ${OFFERS[it.id]} зм</button>`
-      :`<button onclick="offerSell('${it.id}')">продать</button>`);
-  if(mode==='dialogue'&&cur)acts.push(`<button onclick="giveItem('${it.id}')">отдать</button>`);
+      ?`<button class="sellb" data-id="${iid}" onclick="doSell(this.dataset.id)">&#10003; отдать за ${OFFERS[it.id]} зм</button>`
+      :`<button data-id="${iid}" onclick="offerSell(this.dataset.id)">продать</button>`);
+  if(mode==='dialogue'&&cur)acts.push(`<button data-id="${iid}" onclick="giveItem(this.dataset.id)">отдать</button>`);
   return `<div class="bagitem2">
     <div class="bn">${esc(it.name)}${q}</div>
     <div class="bw">${esc(it.kind)} · ${worth}${qual}${cond}${mk}${mods}${it.enchant?` · <span class="imod">✦«${esc(it.enchant.name)}»${it.enchant.charges?(' ×'+it.enchant.charges):''}</span>`:''}</div>
@@ -1255,22 +1272,26 @@ function bagItem(it){
 }
 async function itemAct(id,act){
   if(act==='inspect')return inspectItem(id);
-  if(act==='use'){const r=await api('/api/play/use',{item:id});if(r.error){push('sys',esc(r.error));return;}
-    if(r.activated){(r.narr||[]).forEach(n=>push('narr',esc(n)));if(r.hp!=null)setHp(r.hp);if(r.mana!=null)setMana(r.mana,r.mana_cap);if(r.gt!=null){GT=r.gt;setClock();}if(r.combat){CB=r.combat;renderCombat();renderTarget();}if(r.refresh)loadMap();await refreshInv();return;}
-    if(r.consumed){const fx=(r.effects&&r.effects.length)?(' — '+r.effects.join(', ')):'';push('narr','Ты пускаешь «'+esc(r.name)+'» в дело'+esc(fx)+'.');if(r.hp!=null)setHp(r.hp);if(r.mana!=null)setMana(r.mana,r.mana_cap);await refreshInv();return;}
-    const e=r.event;push(e.broke?'sys':'narr',e.broke?('«'+esc(r.item.name)+'» с треском ломается ('+esc(e.break_behavior)+')!'):('Ты пускаешь «'+esc(r.item.name)+'» в дело — '+esc(e.label)+'.'));await refreshInv();}
-  if(act==='repair'){const r=await api('/api/play/repair',{item:id,npc:cur});if(r.error){push('sys',esc(r.error));return;}
-    push('narr','«'+esc(byId(cur).name)+'» чинит «'+esc(r.item.name)+'»: '+esc(r.note)+'.');await refreshInv();}
+  await asTurn(async()=>{
+    if(act==='use'){const r=await api('/api/play/use',{item:id});if(!r||r.llm_error||r.limited)return;if(r.error){push('sys',esc(r.error));return;}
+      if(r.activated){(r.narr||[]).forEach(n=>push('narr',esc(n)));if(r.hp!=null)setHp(r.hp);if(r.mana!=null)setMana(r.mana,r.mana_cap);if(r.gt!=null){GT=r.gt;setClock();}if(r.combat){CB=r.combat;renderCombat();renderTarget();}if(r.refresh)loadMap();await refreshInv();return;}
+      if(r.consumed){const fx=(r.effects&&r.effects.length)?(' — '+r.effects.join(', ')):'';push('narr','Ты пускаешь «'+esc(r.name)+'» в дело'+esc(fx)+'.');if(r.hp!=null)setHp(r.hp);if(r.mana!=null)setMana(r.mana,r.mana_cap);await refreshInv();return;}
+      const e=r.event;push(e.broke?'sys':'narr',e.broke?('«'+esc(r.item.name)+'» с треском ломается ('+esc(e.break_behavior)+')!'):('Ты пускаешь «'+esc(r.item.name)+'» в дело — '+esc(e.label)+'.'));await refreshInv();}
+    if(act==='repair'){const r=await api('/api/play/repair',{item:id,npc:cur});if(!r||r.llm_error||r.limited)return;if(r.error){push('sys',esc(r.error));return;}
+      if(r.coins!=null)setCoins(r.coins);if(r.gt!=null){GT=r.gt;setClock();}
+      push('narr','«'+esc(byId(cur).name)+'» чинит «'+esc(r.item.name)+'»: '+esc(r.note)+'.');await refreshInv();}
+  });
 }
 let OFFERS={};
-async function acceptContract(id,btn){
+async function acceptContract(id,btn){await asTurn(async()=>{
   const r=await api('/api/play/contract_accept',{id});
+  if(!r||r.llm_error||r.limited)return;
   if(r.error){push('sys',esc(r.error));return;}
   btn.textContent='по рукам';btn.disabled=true;
   push('narr','Вы ударяете по рукам.'+(r.note?(' '+esc(r.note)):''));
   if(r.note)await refreshInv();
   renderJobs();
-}
+});}
 const JBEAT={offer:'✦',accept:'◆',step:'·',twist:'✕',reveal:'✕',done:'✓',overtaken:'—',failed:'✕'};
 const JSTATUS={active:'в деле',done:'завершено',closed:'закрыто',offered:'предложено',board:'на доске',queued:'зреет',unknown:''};
 let JOPEN={};                                              // cid → thread expanded?
@@ -1281,7 +1302,7 @@ async function renderJournal(){
   if(!dela.length){el.innerHTML='<div class="jempty">пока пусто — дела впишутся сюда по ходу игры</div>';return;}
   el.innerHTML=dela.map(d=>{
     const open=!!JOPEN[d.cid], done=(d.status==='done'||d.status==='closed');
-    const head=`<div class="jgrp jdela${done?' jdone':''}" style="cursor:pointer" onclick="toggleDela('${esc(d.cid)}')">`
+    const head=`<div class="jgrp jdela${done?' jdone':''}" style="cursor:pointer" data-cid="${esc(d.cid)}" onclick="toggleDela(this.dataset.cid)">`
       +`<span class="jmark">${open?'▾':'▸'}</span>${esc(d.title||'дело')}`
       +`<span class="ctw" style="margin-left:6px">${JSTATUS[d.status]||''}</span></div>`;
     const body=open
@@ -1447,32 +1468,40 @@ function renderBoard(){
 }
 async function refreshBoard(){
   const s=await api('/api/play/scene');
-  if(s.guild_board){BOARD={jobs:s.guild_board,news:s.guild_news,status:s.guild_status};renderLoc(s.location);}
   const b=await api('/api/play/board');
-  if(BOARD)BOARD.postings=b.postings||[];
+  if(s&&s.guild_board){
+    BOARD={jobs:s.guild_board,news:s.guild_news,status:s.guild_status,postings:(b&&b.postings)||[]};
+    if(s.location)renderLoc(s.location);
+  }else if(BOARD){
+    BOARD.postings=(b&&b.postings)||[];
+    renderBoard();
+  }
 }
-async function takeJob(id,lair){
+async function takeJob(id,lair){await asTurn(async()=>{
   const r=await api('/api/play/board_take',{id});
+  if(!r||r.llm_error||r.limited)return;
   if(r.dice)showDice(r.dice);
   if(r.error){push('sys',esc(r.error));await refreshBoard();return;}
   push('narr','Заказ снят с доски. Он теперь в «делах» — отправляйся, когда будешь готов.');
   renderJobs();refreshBoard();
-}
-async function guildRedeem(){
+});}
+async function guildRedeem(){await asTurn(async()=>{
   const r=await api('/api/play/guild_redeem',{});
+  if(!r||r.llm_error||r.limited)return;
   if(r.error){push('sys',esc(r.error));return;}
   (r.narr||[]).forEach(t=>push('narr',esc(t)));
   if(r.coins!=null)setCoins(r.coins);
   refreshBoard();
-}
-async function delve(lair){
+});}
+async function delve(lair){await asTurn(async()=>{
   const r=await api('/api/play/delve',{lair});
+  if(!r||r.llm_error||r.limited)return;
   if(r.dice)showDice(r.dice);
   if(r.error){push('sys',esc(r.error));return;}
   if(r.gt!=null){GT=r.gt;setClock();}
   if(r.dungeon){openDungeon(r);return;}  // логово = данж (обход комната-за-комнатой)
   if(r.combat){openCombat(r.combat,{name:'бой',sub:''});if(r.over)handleOver(r.over);}
-}
+});}
 
 // ─── ПОДЗЕМЕЛЬЕ: пергамент с туманом, ходьба кликами, обыск/выход ───
 let DNG=null;
@@ -1562,19 +1591,20 @@ function renderMarket(d){
     return `<div style="display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line)">
       <div style="flex:1"><div style="font:500 14px var(--serif);color:var(--ink)">${esc(x.good)}${out}</div>
         <div style="font-size:11px;color:var(--dim)">${x.price} зм · в запасе ${x.stock}${x.have?(' · у тебя '+x.have):''}</div></div>
-      <button ${canB?'':'disabled'} style="${bs};opacity:${canB?1:.35}" onclick="marketTrade('buy','${esc(x.key)}')">купить</button>
-      <button ${canS?'':'disabled'} style="${bs};opacity:${canS?1:.35}" onclick="marketTrade('sell','${esc(x.key)}')">сбыть</button>
+      <button ${canB?'':'disabled'} style="${bs};opacity:${canB?1:.35}" data-k="${esc(x.key)}" onclick="marketTrade('buy',this.dataset.k)">купить</button>
+      <button ${canS?'':'disabled'} style="${bs};opacity:${canS?1:.35}" data-k="${esc(x.key)}" onclick="marketTrade('sell',this.dataset.k)">сбыть</button>
     </div>`;}).join('');
 }
-async function marketTrade(act,key){
+async function marketTrade(act,key){await asTurn(async()=>{
   const r=await api('/api/play/market/'+act,{key:key,qty:1});
+  if(!r||r.llm_error||r.limited)return;
   if(r.error){push('sys',esc(r.error));return;}
   if(r.gt!=null){GT=r.gt;setClock();}
   const verb=act==='buy'?('купил '+esc(r.good)+' за '+r.cost+' зм'):('сбыл '+esc(r.good)+' за '+r.paid+' зм'+(r.partial?' (скупщик небогат)':''));
   push('sys',verb+' — цена теперь '+r.price+' зм');
-  if(r.coins!=null){$('coins').textContent=r.coins;}
+  if(r.coins!=null)setCoins(r.coins);
   renderMarket(await api('/api/play/market'));
-}
+});}
 function openCombat(cb,head){CB=cb;$('cbname').textContent=(head&&head.name)||'Бой';
   $('cbsub').textContent=(head&&head.sub)||'';
   $('combat').classList.remove('hidden');renderCombat();}
@@ -1612,15 +1642,16 @@ function renderCombat(){
     ? ('клик по клетке — шаг · клик по врагу — выстрел (дальность '+me.range+')')
     : 'клик по клетке — шаг · клик по врагу — удар';
 }
-async function cbAct(a){
+async function cbAct(a){await asTurn(async()=>{
   if(!CB)return;
   const r=await api('/api/play/combat_act',a);
+  if(!r||r.llm_error||r.limited)return;
   if(r.error){const el=$('cblog');el.innerHTML+='<div style="color:var(--red)">'+esc(r.error)+'</div>';el.scrollTop=el.scrollHeight;}
   if(r.combat){CB=r.combat;renderCombat();}
   if(r.hp!=null)setHp(r.hp);
   if(r.gt!=null){GT=r.gt;setClock();}
   if(r.over)handleOver(r.over);
-}
+});}
 function handleOver(over){
   if(!over)return;
   (over.narr||[]).forEach(t=>push('narr',esc(t)));
@@ -1830,31 +1861,33 @@ function combatTarget(){
   const foes=CB.units.filter(u=>u.side==='foes'&&u.alive&&!u.fled);
   return foes.length?foes[0].id:null;
 }
-async function doCast(){
+async function doCast(){await asTurn(async()=>{
   if(!MAG.circle.length)return;
   const fatBefore=FAT;
   const body={drawing:MAG.circle.map(p=>({...p}))};
   if(DRAW.lit&&!DRAW.mastered)body.draw_ms=Math.max(0,Math.round(performance.now()-DRAW.t0));
   const tg=combatTarget();if(tg)body.target=tg;
   stopMelt();$('magcast').disabled=true;
-  finishCast(await api('/api/play/cast',body),fatBefore);
-}
+  try{finishCast(await api('/api/play/cast',body),fatBefore);}
+  finally{$('magcast').disabled=false;}
+});}
 function fillEnchTargets(){
   const sel=$('enchtarget');if(!sel)return;
-  sel.innerHTML=(INV||[]).map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join('')||'<option value="">— нет вещей —</option>';
+  sel.innerHTML=(INV||[]).map(i=>`<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')||'<option value="">— нет вещей —</option>';
 }
-async function doEnchant(){
+async function doEnchant(){await asTurn(async()=>{
   const sel=$('enchtarget'),item=sel&&sel.value;
   if(!item){push('sys','нет вещи для чар');return;}
   if(!MAG.circle.length){push('sys','сначала начерти круг');return;}
   const body={item,drawing:MAG.circle.map(p=>({...p}))};
   if(DRAW.lit&&!DRAW.mastered)body.draw_ms=Math.max(0,Math.round(performance.now()-DRAW.t0));
   const r=await api('/api/play/enchant',body);
+  if(!r||r.llm_error||r.limited)return;
   if(r.error){push('sys',esc(r.error));return;}
   (r.narr||[]).forEach(n=>push('narr',esc(n)));
   if(r.mana!=null)setMana(r.mana,r.mana_cap);
   clearCircle();await refreshInv();fillEnchTargets();
-}
+});}
 function gutterOut(){                         // свеча погасла посреди черчения — вынужденный выброс
   if(!MAG.circle.length)return;
   const fatBefore=FAT;
@@ -1864,15 +1897,17 @@ function gutterOut(){                         // свеча погасла по�
   api('/api/play/cast',body).then(r=>finishCast(r,fatBefore));
 }
 function finishCast(r,fatBefore){
-  if(!r)return;
+  if(!r||r.llm_error||r.limited)return;
+  if(r.error){push('sys',esc(r.error));return;}
   (r.narr||[]).forEach(t=>push('narr',esc(t)));
   if(r.mana!=null)setMana(r.mana,r.mana_cap,r.fatigue);
   if(r.hp!=null)setHp(r.hp);
   if(r.gt!=null){GT=r.gt;setClock();}
   if(r.combat){CB=r.combat;renderCombat();renderTarget();}
+  if(r.over)handleOver(r.over);
   if(r.refresh)loadMap();
   const guttered=r.cast&&r.cast.guttered;
-  api('/api/play/grimoire').then(gr=>{renderGrimoire(gr.laws||[]);resetDraw();
+  api('/api/play/grimoire').then(gr=>{renderGrimoire((gr&&gr.laws)||[]);resetDraw();
     if(guttered)showFatigue(r,fatBefore);});
 }
 function showFatigue(r,fatBefore){
@@ -1905,32 +1940,33 @@ function renderGrimoire(laws){
 }
 function loadLaw(i){const l=MAG.laws[i];if(!l)return;resetDraw();
   MAG.circle=(l.comp||[]).map(p=>typeof p==='string'?{id:p,size:.5,angle:0,ring:0}:{...p});afterChange();}
-async function castLaw(i){                    // мастерский круг из гримуара — мгновенно, без свечи
+async function castLaw(i){await asTurn(async()=>{  // мастерский круг из гримуара — мгновенно, без свечи
   const l=MAG.laws[i];if(!l)return;
   const fatBefore=FAT,body={drawing:(l.comp||[]).map(p=>typeof p==='string'?{id:p}:p)};
   const tg=combatTarget();if(tg)body.target=tg;
   finishCast(await api('/api/play/cast',body),fatBefore);
-}
+});}
 function renderTeachers(ts){
   const wrap=$('magteachwrap');
   const rows=[];
   (ts||[]).forEach(t=>{(t.teaches||[]).forEach(gid=>{
     const meta=MAG.meta[gid]||{};const w=meta.weight||1;
-    rows.push(`<div class="teachrow" onclick="learnGlyph('${gid}','${t.id}')">`
+    rows.push(`<div class="teachrow" data-gid="${esc(gid)}" data-tid="${esc(t.id)}" onclick="learnGlyph(this.dataset.gid,this.dataset.tid)">`
       +`<b style="color:var(--gold)">${esc(meta.ru||gid)}</b> <span class="hint">у ${esc(t.name)} (${esc(t.role)})</span>`
       +`<span class="price">${6+5*w} зм</span></div>`);
   });});
   if(!rows.length){wrap.style.display='none';return;}
   wrap.style.display='';$('magteach').innerHTML=rows.join('');
 }
-async function learnGlyph(gid,teacher){
+async function learnGlyph(gid,teacher){await asTurn(async()=>{
   const r=await api('/api/play/learn',{glyph:gid,teacher});
+  if(!r||r.llm_error||r.limited)return;
   if(r.error){push('sys','<span style="color:var(--red)">'+esc(r.error)+'</span>');return;}
   push('narr',(r.line?esc(r.line)+' ':'')+'Ты выучил глиф «'+esc(r.ru)+'».');
   if(r.coins!=null)setCoins(r.coins);
   if(r.gt!=null){GT=r.gt;setClock();}
   openMagic();  // перерисовать палитру/наставника с новым знанием
-}
+});}
 // возобновить бой после перезагрузки страницы
 api('/api/play/combat').then(r=>{if(r.active)openCombat(r.combat,{name:r.lair.name,sub:r.lair.env+' · CR '+r.lair.cr});});
 </script>

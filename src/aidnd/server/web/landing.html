@@ -49,9 +49,9 @@ document.getElementById('redeem').onclick=async()=>{
   const r=await fetch('/usage/redeem',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({code})});
   const d=await r.json().catch(()=>({}));
-  document.getElementById('plan').textContent=r.ok?'полный доступ':(d.detail||'код не подошёл');
+  document.getElementById('plan').textContent=(r.ok&&d.ok)?'полный доступ':(d.detail||'код не подошёл');
 };
-fetch('/usage/me').then(r=>r.ok?r.json():null).then(d=>{
+fetch('/usage').then(r=>r.ok?r.json():null).then(d=>{
   if(d)document.getElementById('plan').textContent=d.unlimited?'полный доступ':'базовый (дневной лимит)';
 }).catch(()=>{});
 fetch('/auth/me').then(r=>r.ok?r.json():null).then(d=>{

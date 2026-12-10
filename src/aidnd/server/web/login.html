@@ -30,7 +30,11 @@
         body: JSON.stringify({ email: $("email").value.trim(), password: $("pass").value })
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.token) { location.href = new URLSearchParams(location.search).get("next") || "/play"; }
+      if (r.ok && d.token) {
+        const rawNext = new URLSearchParams(location.search).get("next") || "/play";
+        const safeNext = (rawNext.startsWith("/") && !rawNext.startsWith("//")) ? rawNext : "/play";
+        location.href = safeNext;
+      }
       else { $("msg").textContent = d.detail || "Ошибка"; }
     }
     $("login").onclick = () => go("/auth/login");

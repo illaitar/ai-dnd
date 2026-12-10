@@ -212,17 +212,19 @@ function renderCity(svg) {
 
 function clickable(el, locNode, routeId, buildingId, label) { el.style.cursor = "pointer"; el.onclick = ev => { ev.stopPropagation(); openCard(locNode, routeId, buildingId, label); }; return el; }
 
+const esc = s => String(s == null ? "" : s).replace(/[<>&"']/g, c => ({ "<":"&lt;", ">":"&gt;", "&":"&amp;", '"':"&quot;", "'":"&#39;" }[c]));
+
 async function openCard(locNode, routeId, buildingId, label) {
   cardRouteId = routeId; cardLabel = label; selBuilding = buildingId; $("sel").textContent = buildingId || "—";
   const d = await fetch("/api/citydebug/location?" + qs(PARAMS) + "&node=" + locNode).then(r => r.json());
   $("card-name").textContent = label;
   const by = { road:[], enter:[], exit:[], internal:[] }; (d.moves || []).forEach(m => by[m.kind].push(m));
-  let b = `<div class="cl g">узел ${locNode} · ${d.kind || "—"}</div>`;
-  if (d.landmarks && d.landmarks.length) b += `<div class="cl">ориентиры: <b>${d.landmarks.map(t => LM[t] || t).join(", ")}</b></div>`;
-  if (by.enter.length) b += `<div class="cl">🚪 вход: <b>${by.enter.map(m => m.name).join(", ")}</b></div>`;
-  if (by.internal.length) b += `<div class="cl">↳ вглубь: ${by.internal.map(m => m.name).join(", ")}</div>`;
-  if (by.road.length) b += `<div class="cl">→ дороги: ${by.road.map(m => WIND[m.heading] || m.heading).join(", ")}</div>`;
-  if (d.nearby && d.nearby.length) b += `<div class="cl">рядом: ${d.nearby.map(n => n.name + " <span class='g'>(" + n.dist + "px)</span>").join(", ")}</div>`;
+  let b = `<div class="cl g">узел ${esc(locNode)} · ${esc(d.kind || "—")}</div>`;
+  if (d.landmarks && d.landmarks.length) b += `<div class="cl">ориентиры: <b>${d.landmarks.map(t => esc(LM[t] || t)).join(", ")}</b></div>`;
+  if (by.enter.length) b += `<div class="cl">🚪 вход: <b>${by.enter.map(m => esc(m.name)).join(", ")}</b></div>`;
+  if (by.internal.length) b += `<div class="cl">↳ вглубь: ${by.internal.map(m => esc(m.name)).join(", ")}</div>`;
+  if (by.road.length) b += `<div class="cl">→ дороги: ${by.road.map(m => esc(WIND[m.heading] || m.heading)).join(", ")}</div>`;
+  if (d.nearby && d.nearby.length) b += `<div class="cl">рядом: ${d.nearby.map(n => esc(n.name) + " <span class='g'>(" + esc(n.dist) + "px)</span>").join(", ")}</div>`;
   $("card-body").innerHTML = b;
   $("card").classList.remove("hidden");
 }
@@ -231,28 +233,28 @@ async function openBuilding(id) {
   cardRouteId = id; selBuilding = id; $("sel").textContent = id;
   $("card-name").textContent = "…"; $("card-body").innerHTML = "<span class='g'>загрузка…</span>"; $("card").classList.remove("hidden");
   const d = await fetch("/api/citydebug/building?" + qs(PARAMS) + "&bid=" + encodeURIComponent(id)).then(r => r.json());
-  if (d.error) { $("card-body").innerHTML = d.error; return; }
+  if (d.error) { $("card-body").textContent = d.error; return; }
   const e = d.data || {};
   cardLabel = d.sign || e.type || (d.is_key ? id : "Дом");
   $("card-name").textContent = cardLabel + (e.type ? " · " + e.type : "") + (d.is_key ? " 🪧" : "");
   let b = "";
   const meta = [e.tier, e.size, e.condition, e.age, e.lighting, e.foot_traffic].filter(Boolean);
-  if (meta.length) b += `<div class="cl g">${meta.join(" · ")}</div>`;
-  if (e.materials && (e.materials.walls || e.materials.roof)) b += `<div class="cl"><span class="g">материалы:</span> ${[e.materials.walls, e.materials.roof].filter(Boolean).join(" / ")}</div>`;
-  if (e.services && e.services.length) b += `<div class="cl">${e.services.map(s => `<span class="pill">${SRV[s] || s}</span>`).join("")}</div>`;
-  if (e.wares && e.wares.length) b += `<div class="cl"><span class="g">товар:</span> ${e.wares.join(", ")}</div>`;
-  if (e.features && e.features.length) b += `<div class="cl">${e.features.map(x => `<span class="pill">${x}</span>`).join("")}</div>`;
-  if (e.smells && e.smells.length) b += `<div class="cl g">пахнет: ${e.smells.join(", ")}</div>`;
-  if (e.sounds && e.sounds.length) b += `<div class="cl g">слышно: ${e.sounds.join(", ")}</div>`;
+  if (meta.length) b += `<div class="cl g">${meta.map(esc).join(" · ")}</div>`;
+  if (e.materials && (e.materials.walls || e.materials.roof)) b += `<div class="cl"><span class="g">материалы:</span> ${[e.materials.walls, e.materials.roof].filter(Boolean).map(esc).join(" / ")}</div>`;
+  if (e.services && e.services.length) b += `<div class="cl">${e.services.map(s => `<span class="pill">${esc(SRV[s] || s)}</span>`).join("")}</div>`;
+  if (e.wares && e.wares.length) b += `<div class="cl"><span class="g">товар:</span> ${e.wares.map(esc).join(", ")}</div>`;
+  if (e.features && e.features.length) b += `<div class="cl">${e.features.map(x => `<span class="pill">${esc(x)}</span>`).join("")}</div>`;
+  if (e.smells && e.smells.length) b += `<div class="cl g">пахнет: ${e.smells.map(esc).join(", ")}</div>`;
+  if (e.sounds && e.sounds.length) b += `<div class="cl g">слышно: ${e.sounds.map(esc).join(", ")}</div>`;
   const soc = [e.occupants_kind, e.prosperity, e.reputation, e.hours].filter(Boolean);
-  if (soc.length) b += `<div class="cl g">${soc.join(" · ")}</div>`;
-  if (e.notable) b += `<div class="cl">🏷 ${e.notable}</div>`;
-  if (e.secret) b += `<div class="cl">🔒 <span class="g">тайна:</span> ${e.secret.what}${e.secret.where ? " (" + e.secret.where + ")" : ""}${e.secret.gate ? " <span class='g'>· " + e.secret.gate + "</span>" : ""}</div>`;
-  if (e.valuables && e.valuables.length) b += `<div class="cl">💰 ${e.valuables.join(", ")}</div>`;
-  if (e.rumors && e.rumors.length) b += `<div class="cl g">слухи: ${e.rumors.join("; ")}</div>`;
-  if (e.sub_rooms && e.sub_rooms.length) b += `<div class="cl"><span class="g">помещения:</span>${e.sub_rooms.map(s => `<div class="sub">└ <b>${s.name}</b> <span class="g">[${s.kind}/${s.access}]</span>${s.features && s.features.length ? " " + s.features.join(", ") : ""}${s.contents && s.contents.length ? " <span class='g'>· " + s.contents.join(", ") + "</span>" : ""}</div>`).join("")}</div>`;
+  if (soc.length) b += `<div class="cl g">${soc.map(esc).join(" · ")}</div>`;
+  if (e.notable) b += `<div class="cl">🏷 ${esc(e.notable)}</div>`;
+  if (e.secret) b += `<div class="cl">🔒 <span class="g">тайна:</span> ${esc(e.secret.what)}${e.secret.where ? " (" + esc(e.secret.where) + ")" : ""}${e.secret.gate ? " <span class='g'>· " + esc(e.secret.gate) + "</span>" : ""}</div>`;
+  if (e.valuables && e.valuables.length) b += `<div class="cl">💰 ${e.valuables.map(esc).join(", ")}</div>`;
+  if (e.rumors && e.rumors.length) b += `<div class="cl g">слухи: ${e.rumors.map(esc).join("; ")}</div>`;
+  if (e.sub_rooms && e.sub_rooms.length) b += `<div class="cl"><span class="g">помещения:</span>${e.sub_rooms.map(s => `<div class="sub">└ <b>${esc(s.name)}</b> <span class="g">[${esc(s.kind)}/${esc(s.access)}]</span>${s.features && s.features.length ? " " + s.features.map(esc).join(", ") : ""}${s.contents && s.contents.length ? " <span class='g'>· " + s.contents.map(esc).join(", ") + "</span>" : ""}</div>`).join("")}</div>`;
   b += zonesHtml(e);
-  b += `<div class="cl g" style="margin-top:6px;border-top:1px solid #2a3040;padding-top:5px">узел ${d.node} · ${d.kind}${d.landmarks && d.landmarks.length ? " · " + d.landmarks.map(t => LM[t] || t).join(", ") : ""} · ${d.world ? "из БД мира " + d.world : "сгенерено"}</div>`;
+  b += `<div class="cl g" style="margin-top:6px;border-top:1px solid #2a3040;padding-top:5px">узел ${esc(d.node)} · ${esc(d.kind)}${d.landmarks && d.landmarks.length ? " · " + d.landmarks.map(t => esc(LM[t] || t)).join(", ") : ""} · ${d.world ? "из БД мира " + esc(d.world) : "сгенерено"}</div>`;
   $("card-body").innerHTML = b;
 }
 
@@ -262,15 +264,15 @@ function zonesHtml(e) {
   const conts = e.containers || [];
   let b = `<div class="cl" style="margin-top:6px"><span class="g">ЗОНЫ (${e.zones.length}):</span>`;
   for (const z of e.zones) {
-    const meta = `${z.kind} · шум ${z.noise} · приват ${z.privacy} · мест ${z.cap}` + (z.post ? ` · пост: ${z.post}` : "");
-    b += `<div class="sub" style="margin-top:5px"><b style="color:#9fd0a6">▣ ${z.name}</b> <span class="g">[${meta}]</span>`;
+    const meta = `${esc(z.kind)} · шум ${esc(z.noise)} · приват ${esc(z.privacy)} · мест ${esc(z.cap)}` + (z.post ? ` · пост: ${esc(z.post)}` : "");
+    b += `<div class="sub" style="margin-top:5px"><b style="color:#9fd0a6">▣ ${esc(z.name)}</b> <span class="g">[${meta}]</span>`;
     for (const o of z.objects || []) {
-      const aff = Object.entries(o.afford || {}).map(([k, v]) => `<span class="pill">${AFF_RU[k] || k} ${v}</span>`).join("");
+      const aff = Object.entries(o.afford || {}).map(([k, v]) => `<span class="pill">${esc(AFF_RU[k] || k)} ${esc(v)}</span>`).join("");
       const hid = (o.hidden && o.hidden.length) ? " 🔒" : "";
-      b += `<div class="sub">${o.fixed ? "📌" : "·"} <b>${o.name}</b>${hid} <span class="g">(${o.quality}${o.material ? ", " + o.material : ""} · ${o.worth ?? o.apparent_worth}м)</span> ${aff}</div>`;
+      b += `<div class="sub">${o.fixed ? "📌" : "·"} <b>${esc(o.name)}</b>${hid} <span class="g">(${esc(o.quality)}${o.material ? ", " + esc(o.material) : ""} · ${esc(o.worth ?? o.apparent_worth)}м)</span> ${aff}</div>`;
     }
     for (const c of conts.filter(c => c.zone === z.id))
-      b += `<div class="sub">🧰 <b>${c.name}</b> <span class="g">[${c.access}]</span>${c.contents && c.contents.length ? " <span class='g'>· " + c.contents.join(", ") + "</span>" : ""}</div>`;
+      b += `<div class="sub">🧰 <b>${esc(c.name)}</b> <span class="g">[${esc(c.access)}]</span>${c.contents && c.contents.length ? " <span class='g'>· " + c.contents.map(esc).join(", ") + "</span>" : ""}</div>`;
     b += `</div>`;
   }
   return b + `</div>`;
@@ -280,10 +282,10 @@ async function loadPool() {
   const box = $("pool-list");
   try {
     const d = await fetch("/api/citydebug/pool?kind=key").then(r => r.json());
-    if (!d.furnished || !d.furnished.length) { box.innerHTML = `<span class="g">пока пусто (${d.total} в пуле) — запусти scripts/furnish.py</span>`; return; }
+    if (!d.furnished || !d.furnished.length) { box.innerHTML = `<span class="g">пока пусто (${esc(d.total)} в пуле) — запусти scripts/furnish.py</span>`; return; }
     box.innerHTML = d.furnished.map(p =>
-      `<div class="step" style="cursor:pointer" data-pool="${p.id}">▣ <b>${p.name}</b> <span class="g">· ${p.btype} · ${p.zones} зон, ${p.objects} предм.</span></div>`).join("") +
-      `<div class="hint">обставлено ${d.furnished.length} из ${d.total}</div>`;
+      `<div class="step" style="cursor:pointer" data-pool="${esc(p.id)}">▣ <b>${esc(p.name)}</b> <span class="g">· ${esc(p.btype)} · ${esc(p.zones)} зон, ${esc(p.objects)} предм.</span></div>`).join("") +
+      `<div class="hint">обставлено ${d.furnished.length} из ${esc(d.total)}</div>`;
     box.querySelectorAll("[data-pool]").forEach(el => el.onclick = () => openPoolBuilding(el.dataset.pool));
   } catch (e) { box.innerHTML = "<span class='g'>ошибка загрузки пула</span>"; }
 }
@@ -291,11 +293,11 @@ async function loadPool() {
 async function openPoolBuilding(bid) {
   $("card-name").textContent = "…"; $("card-body").innerHTML = "<span class='g'>загрузка…</span>"; $("card").classList.remove("hidden");
   const d = await fetch("/api/citydebug/poolbuilding?bid=" + encodeURIComponent(bid)).then(r => r.json());
-  if (d.error) { $("card-body").innerHTML = d.error; return; }
+  if (d.error) { $("card-body").textContent = d.error; return; }
   const e = d.data || {};
   $("card-name").textContent = (e.name || d.btype) + " · ПУЛ";
-  let b = `<div class="cl g">${d.id} · ${d.btype} · ${[e.tier, e.size, e.condition].filter(Boolean).join(" · ")}</div>`;
-  if (e.atmosphere) b += `<div class="cl g">${e.atmosphere}</div>`;
+  let b = `<div class="cl g">${esc(d.id)} · ${esc(d.btype)} · ${[e.tier, e.size, e.condition].filter(Boolean).map(esc).join(" · ")}</div>`;
+  if (e.atmosphere) b += `<div class="cl g">${esc(e.atmosphere)}</div>`;
   if (d.plan) b += `<div class="cl">${d.plan}</div>`;
   b += zonesHtml(e);
   $("card-body").innerHTML = b;
@@ -319,13 +321,13 @@ async function computeRoute() {
 
 function showRoute(route) {
   const icon = { exit:"🚪", enter:"🚪", internal:"↳", road:"→" };
-  const steps = route.steps.map(s => { const lab = s.kind === "road" ? (WIND[s.heading] || s.heading) : s.kind === "enter" ? `вход: ${s.name}` : s.kind === "exit" ? "выход на улицу" : `вглубь: ${s.name}`;
-    return `<div class="step">${icon[s.kind]} <span class="g">${s.kind}</span> ${lab}</div>`; }).join("");
-  const signs = route.signs.length ? route.signs.map(s => `<span class="pill">${s.name}</span>`).join("") : "<span class='g'>нет</span>";
-  const lmStr = (route.landmarks || []).map(t => LM[t] || t).join(", ") || "—";
-  const near = route.near_target ? `${route.near_target.name} (${route.near_target.dist}px)` : "—";
-  $("info").innerHTML = `длина <b>${route.length}px</b> · перекрёстков <b>${route.crossroads.length}</b>` +
-    `<div>направление: <b>${WIND[route.bearing] || route.bearing || "—"}</b></div>` +
+  const steps = route.steps.map(s => { const lab = s.kind === "road" ? esc(WIND[s.heading] || s.heading) : s.kind === "enter" ? `вход: ${esc(s.name)}` : s.kind === "exit" ? "выход на улицу" : `вглубь: ${esc(s.name)}`;
+    return `<div class="step">${icon[s.kind] || ""} <span class="g">${esc(s.kind)}</span> ${lab}</div>`; }).join("");
+  const signs = route.signs.length ? route.signs.map(s => `<span class="pill">${esc(s.name)}</span>`).join("") : "<span class='g'>нет</span>";
+  const lmStr = (route.landmarks || []).map(t => esc(LM[t] || t)).join(", ") || "—";
+  const near = route.near_target ? `${esc(route.near_target.name)} (${esc(route.near_target.dist)}px)` : "—";
+  $("info").innerHTML = `длина <b>${esc(route.length)}px</b> · перекрёстков <b>${route.crossroads.length}</b>` +
+    `<div>направление: <b>${esc(WIND[route.bearing] || route.bearing || "—")}</b></div>` +
     `<div>цель рядом с: <b>${near}</b></div><div>ориентиры цели: <b>${lmStr}</b></div>` +
     `<div style="margin:5px 0;max-height:200px;overflow:auto">${steps}</div>вывески по пути:<br>${signs}`;
 }
@@ -351,7 +353,7 @@ async function addSubspace() {
   const d = await fetch("/api/citydebug/subspace?" + qs(PARAMS) + "&building=" + encodeURIComponent(selBuilding) + "&name=" + encodeURIComponent(name)).then(r => r.json());
   if (d.added == null) { $("info").innerHTML = "не удалось добавить под-здание"; return; }
   DATA = d.data; NX = {}; DATA.nodes.forEach(n => NX[n.id] = n); render(); showStats();
-  $("info").innerHTML = `добавлено «${name}» (узел ${d.added}) к ${selBuilding}.`;
+  $("info").textContent = `добавлено «${name}» (узел ${d.added}) к ${selBuilding}.`;
 }
 
 $("gen").onclick = generate;

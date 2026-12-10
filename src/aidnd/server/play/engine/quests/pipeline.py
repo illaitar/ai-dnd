@@ -14,7 +14,7 @@ from aidnd.inference.client import LLMUnavailable
 from aidnd.mind import World as MWorld
 from aidnd.mind.llm_agent import plan_agenda
 from aidnd.server.play.engine import core
-from aidnd.server.play.engine.core import _S, PB, _binfo, _gt, _store, _wid
+from aidnd.server.play.engine.core import _S, PB, _binfo, _gt, _npc_save, _store, _wid
 from aidnd.server.play.engine.quests import bridge, casting, framing, salience, seeds
 
 log = logging.getLogger("aidnd.quests")
@@ -57,6 +57,7 @@ def _ensure_milestone(seed: dict) -> None:
     st.agendas.append(Agenda(summary=seed.get("summary") or f"расквитаться с {villain_name} за нарушенное слово",
                              kind="revenge", importance=0.8, milestones=[ms]))
     seed["evidence"].append(f"agenda:{seed['giver']}:{idx}")   # anchor for bridge._anchor_idx
+    _npc_save(seed["giver"])
 
 
 def _gate_twist(seed: dict, cid: str) -> None:
@@ -193,6 +194,7 @@ def _seed_agendas(people: dict, gt: int) -> None:
             if p.state.agendas is None:
                 p.state.agendas = []
             p.state.agendas.append(ag)
+            _npc_save(pid)
 
 
 def quest_morning() -> list[str]:
@@ -326,17 +328,21 @@ def _j_beat_overtaken(cid: str, line: str, giver_name: str) -> None:
         pass
 
 
-def _milestone_still_open(giver_state, anchor: dict) -> bool:
+def _milestone_still_open(giver_state, anchor: dict, people: dict | None = None) -> bool:
     """True if some ACTIVE agenda's CURRENT milestone still carries the anchoring done predicate
-    (spec §6 'still open'). A giver who advanced past it himself — the mind's advance_agendas bumps
-    the cursor whenever `_met` holds, entirely independent of any contract (agenda.py:86) — no longer
-    carries it; neither does a giver whose matching agenda was abandoned/replaced/finished."""
+    (spec §6 'still open')."""
     for ag in giver_state.agendas or []:
         if getattr(ag, "status", "active") != "active":
             continue
         m = ag.current() if hasattr(ag, "current") else None
-        if m is not None and dict(m.done) == dict(anchor):
+        if m is None:
+            continue
+        if dict(m.done) == dict(anchor):
             return True
+        if people:
+            resolved = seeds._resolve_done(m.done, people)
+            if resolved is not None and dict(resolved) == dict(anchor):
+                return True
     return False
 
 
@@ -363,7 +369,7 @@ def _recheck_overtaken() -> list[str]:
                 continue
             giver = people.get(ct.get("giver"))
             anchor = (ct.get("done_any") or [{}])[0]
-            if giver is not None and _milestone_still_open(giver.state, anchor):
+            if giver is not None and _milestone_still_open(giver.state, anchor, people):
                 continue                              # milestone still open — offer/quest stands
             data = {k: v for k, v in ct.items() if k not in ("id", "status")}
             data["arc"] = {"beat": "overtaken"}

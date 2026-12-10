@@ -55,10 +55,13 @@ def _hydrate_rels(st, rels: list) -> None:
 def _person_from_row(row: dict, home: int, work: str | None) -> Townsperson:
     """Ready NPC from bank → Townsperson with mind + rich persona/portraits."""
     mech = row.get("mech") or {}
+    raw_race = (row.get("persona") or {}).get("race") or mech.get("race") or "человек"
+    race = "человек" if raw_race == "human" else str(raw_race)
     cfg = NpcConfig(
         id=row["id"],
         name=row["name"],
         role=row["role"],
+        race=race,
         traits=mech.get("traits") or {},
         abilities=mech.get("abilities") or {},
         # enriched entity slices (§3) — .get with empty defaults so legacy rows degrade to neutral
@@ -88,6 +91,31 @@ def _person_from_row(row: dict, home: int, work: str | None) -> Townsperson:
                 about=m.get("about") or [],
             )
             mm.last_access = m.get("last_access", m["t"])
+        if saved.get("agendas"):
+            from aidnd.mind.agenda import Agenda, Milestone
+
+            restored = []
+            for ag_d in saved.get("agendas") or []:
+                ms = [
+                    Milestone(
+                        desc=str(m.get("desc", "")),
+                        kind=str(m.get("kind", "need")),
+                        target=m.get("target"),
+                        meta=dict(m.get("meta") or {}),
+                        done=dict(m.get("done") or {"type": "never"}),
+                    )
+                    for m in (ag_d.get("milestones") or [])
+                ]
+                ag = Agenda(
+                    summary=str(ag_d.get("summary", "")),
+                    kind=str(ag_d.get("kind", "ambition")),
+                    importance=float(ag_d.get("importance", 0.7)),
+                    milestones=ms,
+                )
+                ag.cursor = int(ag_d.get("cursor", 0))
+                ag.status = str(ag_d.get("status", "active"))
+                restored.append(ag)
+            st.agendas = restored
     tp = Townsperson(
         id=row["id"],
         name=row["name"],

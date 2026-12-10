@@ -15,12 +15,17 @@ def money_demand(needs: dict, traits: dict) -> float:
             + 0.3 * traits.get("greed", 0.5) + 0.2 * traits.get("ambition", 0.5))
 
 
-def deal_corridor(good_worth, seller_needs, seller_traits, buyer_needs, buyer_traits, buyer_wants):
-    """Coin corridor (lo=seller-minimum, hi=buyer-maximum). None if no profitable price (hi ≤ lo).
-    `buyer_wants` ∈ [0,1] — how much the buyer's agenda/need targets THIS good (raises what he'll pay)."""
+def deal_corridor(good_worth, seller_needs, seller_traits, buyer_needs, buyer_traits, buyer_wants,
+                  *, affinity: float = 0.0):
+    """Coin corridor (lo=seller-minimum, hi=buyer-maximum). None if no profitable price (hi ≤ lo)
+    or if seller strongly dislikes buyer (affinity < -0.5). Positive affinity softens the seller's floor;
+    negative affinity raises it."""
+    if affinity < -0.5:
+        return None
     md_s = money_demand(seller_needs, seller_traits)
     md_b = money_demand(buyer_needs, buyer_traits)
-    sw = float(good_worth)                                          # seller keeps a surplus good → base
+    aff_mult = 1.0 - 0.15 * max(0.0, affinity) + 0.25 * max(0.0, -affinity)
+    sw = float(good_worth) * aff_mult                               # seller floor shifts with relationship
     bw = float(good_worth) * (1.0 + 0.5 * max(0.0, min(1.0, buyer_wants)))   # a wanting buyer pays more
     lo, hi = sw / md_s, bw / md_b
     if hi <= lo:
@@ -33,7 +38,8 @@ def concession(needs: dict, traits: dict, side: str, s_base: float, b_base: floa
     a needy buyer concedes faster. Clamped so a deal can always eventually close or time out."""
     if side == "seller":
         return max(0.1, min(0.8, s_base - 0.5 * traits.get("greed", 0.5) + 0.3 * needs.get("wealth", 0.0)))
-    return max(0.1, min(0.9, b_base + 0.5 * needs.get("wealth", 0.0) + 0.2 * traits.get("kindness", 0.0)))
+    return max(0.1, min(0.9, b_base + 0.5 * needs.get("wealth", 0.0)
+                        + 0.2 * max(0.0, traits.get("empathy", 0.5) - 0.5)))
 
 
 def haggle_tick(deal: dict, s_conc: float, b_conc: float, eps: float):

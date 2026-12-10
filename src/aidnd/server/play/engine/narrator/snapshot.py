@@ -54,12 +54,17 @@ def _dm_snapshot(sc: dict) -> str:
             if note:
                 parts.append(note)
         lines = []
-        my = (lv.get("zonemap") or {}).get(PLAYER)
+        my_id = (lv.get("zonemap") or {}).get(PLAYER)
+        znames = lv.get("zone_names") or {}
+        my_place = znames.get(my_id) or (pb.place if pb is not None else None)
         ev = _S.get("eaves") or {}
+        ev_ok = (ev.get("loc") in (None, lv.get("loc"))
+                 and (lv.get("clock") or 0) <= ev.get("until", -1))
         for c in (lv.get("convs") or [])[-3:]:
-            znm = (lv.get("zone_names") or {}).get(c.get("zone"))
-            audible = (PLAYER in (c.get("members") or []) or c.get("zone") == my
-                       or (znm and znm == ev.get("place")))
+            cz = c.get("zone")
+            znm = znames.get(cz, cz)
+            audible = (PLAYER in (c.get("members") or []) or cz in (my_id, my_place)
+                       or (ev_ok and znm and znm == ev.get("place")))
             if not audible:                          # foreign table — don't feed to narrator
                 continue
             for who, txt in c.get("log", [])[-2:]:

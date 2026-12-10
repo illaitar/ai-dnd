@@ -32,6 +32,7 @@ def _world_tick() -> dict:
     lv = _S.get("live")
     if not lv or lv["loc"] != loc or lv.get("who") != frozenset(_here_settled(loc, crof)):
         _live_build(city, people, crof, cr2b, loc)
+        lv = _S.get("live")
     if config.NO_LLM_TICKS:  # debug: the hall stays quiet — no NPC decisions this turn
         return {"feed": [], "address": [], "digest": ""}
     try:
@@ -64,4 +65,5 @@ def _world_tick_fast() -> dict:
     lv = _S.get("live")
     if not lv or lv["loc"] != loc or lv.get("who") != frozenset(_here_settled(loc, crof)):
         _live_build(city, people, crof, cr2b, loc)
+        lv = _S.get("live")
     return {"feed": [], "address": [], "live_pending": True}

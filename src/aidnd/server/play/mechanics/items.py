@@ -51,7 +51,12 @@ def _apply_consumable(it: dict) -> list[str]:
             continue
         if m["target"] == "special:heal":
             before = _pc_hp()
-            gain = _pc_hp(int(m["amount"])) - before        # clamped to pc_max_hp inside _pc_hp
+            after = _pc_hp(int(m["amount"]))                # clamped to pc_max_hp inside _pc_hp
+            cb = _S.get("combat")
+            if cb and cb.get("enc") and "pc" in cb["enc"].units:
+                pc_u = cb["enc"].units["pc"]
+                pc_u.hp = min(pc_u.max_hp, after)
+            gain = after - before
             if gain > 0:
                 frag.append(f"+{gain} здоровья")
         elif m["target"] == "special:mana":
@@ -105,7 +110,7 @@ def _pool_draw(seed: str, tier: str | None = None, holder: str = "pc") -> dict |
     d = tpl["data"]
     if d.get("rarity") == "unique":
         _store().unique_mark(_wid(), tpl["key"])
-    iid = "it:" + hashlib.md5(f"{seed}|{tpl['key']}|{holder}".encode()).hexdigest()[:10]
+    iid = "it:" + hashlib.md5(f"w{_wid()}|{seed}|{tpl['key']}|{holder}".encode()).hexdigest()[:10]
     if not _store().get_item(iid):
         it = _graph_enrich(item_normalize({**d, "apparent_worth": d.get("worth", 1)}))
         it["id"] = iid
@@ -115,8 +120,10 @@ def _pool_draw(seed: str, tier: str | None = None, holder: str = "pc") -> dict |
 
 
 def _pool_add_new(it: dict) -> None:
-    """New item (crafted/loot) added to world POOL—as per spec §5."""
+    """New item (crafted/loot) added to world POOL—as per spec §5. Uniques never re-enter."""
     rar = it.get("rarity", "common")
+    if rar == "unique":
+        return
     _store().pool_add_item(
         _wid(),
         f"made:{it['name']}",
@@ -221,7 +228,8 @@ def _put_graph_item(node_id: str, quality: str = "plain", *, flaw: bool = False,
     it["worth"] = worth
     it["apparent_worth"] = worth
     it["tags"] = (it.get("tags") or []) + (["искусной работы"] if masterwork else ["своей работы"])
-    it["id"] = "it:" + hashlib.md5((seed or f"craft|{node_id}|{_mt()}").encode()).hexdigest()[:10]
+    raw_seed = f"w{_wid()}|{seed}" if seed else f"w{_wid()}|craft|{node_id}|{_mt()}"
+    it["id"] = "it:" + hashlib.md5(raw_seed.encode()).hexdigest()[:10]
     _store().save_item(it)
     _store().inv_add(_wid(), it["id"], holder=holder)
     return it["id"]
@@ -253,7 +261,8 @@ def _put_combine_item(node_ids: list, process: str, *, flaw: bool = False, maste
     worth = derive_effects(it)["worth"]
     it["worth"] = it["apparent_worth"] = worth
     it["tags"] = ["своей работы"]
-    it["id"] = "it:" + hashlib.md5((seed or f"combine|{'+'.join(node_ids)}|{_mt()}").encode()).hexdigest()[:10]
+    raw_seed = f"w{_wid()}|{seed}" if seed else f"w{_wid()}|combine|{'+'.join(node_ids)}|{_mt()}"
+    it["id"] = "it:" + hashlib.md5(raw_seed.encode()).hexdigest()[:10]
     _store().save_item(it)
     _store().inv_add(_wid(), it["id"], holder=holder)
     return it["id"]
@@ -268,11 +277,16 @@ def _do_combine(detail: str, out: dict) -> dict:
 
     dl = detail.lower()
     inv = [(r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), "pc")]
-    named, used = [], set()
+    named, used, seen_nodes = [], set(), set()
     for i, itm in inv:                                     # which held items does the request name?
         if itm and i not in used and any(len(t) >= 4 and t[:5] in dl for t in _toks(itm["name"])):
+            nid = node_lookup(itm["name"])
+            key = nid or itm["name"].lower()
+            if key in seen_nodes:                          # consume at most 1 copy per ingredient type
+                continue
             named.append((i, itm))                         # stem prefix — tolerate Russian inflection
             used.add(i)
+            seen_nodes.add(key)
     node_ids = [node_lookup(itm["name"]) for _i, itm in named]
     if len(named) < 2 or not all(node_ids):
         out["narr"].append("Не пойму, что смастерить — назови вещь или что с чем соединить.")
@@ -445,7 +459,7 @@ def _put_item(
 ) -> str:
     """Mechanical forging of item from persona/factsheet tag (no LLM—flavor already authored)
     + place for holder. Idempotent by seed."""
-    iid = "it:" + hashlib.md5(seed.encode()).hexdigest()[:10]
+    iid = "it:" + hashlib.md5(f"w{_wid()}|{seed}".encode()).hexdigest()[:10]
     if not _store().get_item(iid):
         w = _TIER_W.get(tier, 3)
         it = item_normalize(
@@ -558,7 +572,8 @@ def _npc_sees(it: dict, cap: Capability, observer: str) -> dict:
     """What MERCHANT sees in item: their eye (competencies/rolls) reveals its gates.
     Knowledge asymmetry: they may see sapphire you don't—and vice versa."""
     res = item_inspect(it, cap, "expert", observer=observer)
-    return item_view(it, {h["prop"] for h in res["revealed"]})
+    known = {h["prop"] for h in res["revealed"]} | set(res.get("attr_groups") or ())
+    return item_view(it, known)
 
 
 def _pc_key_for(cont_name: str) -> dict | None:
@@ -579,7 +594,7 @@ def _pc_key_for(cont_name: str) -> dict | None:
 
 def _forge(seed: str, kind: str, name_hint: str, source: str, band: str = "plain") -> dict:
     """Lazy item forging (cache by id per seed)—string → factsheet with surface/hidden."""
-    iid = "it:" + hashlib.md5(seed.encode()).hexdigest()[:10]
+    iid = "it:" + hashlib.md5(f"w{_wid()}|{seed}".encode()).hexdigest()[:10]
     ex = _store().get_item(iid)
     if ex:
         return ex

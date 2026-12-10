@@ -75,6 +75,56 @@ def _spell_hit(t, dmg: dict, out: dict, tag: str) -> None:
     out["narr"].append(f"{dmg['dice']} → {t.name}: {n} урона{fell}")
 
 
+def _sync_pc_hp_to_combat() -> None:
+    cb = _S.get("combat")
+    if cb and cb.get("enc") and "pc" in cb["enc"].units:
+        pc_u = cb["enc"].units["pc"]
+        pc_u.hp = max(0, min(pc_u.max_hp, _pc_hp()))
+        if pc_u.hp <= 0:
+            pc_u.alive = False
+
+
+def _advance_combat_after_magic(res: dict) -> dict:
+    """In combat: end PC turn after casting, advance waves/AI, sync HP, wrap up if ended."""
+    cb = _S.get("combat")
+    if not cb or not cb.get("enc"):
+        if _pc_hp() <= 0:
+            from aidnd.server.play.mechanics.combat import _death
+
+            return _death("Отдача разорванного круга оказалась смертельной.")
+        return res
+    from aidnd.server.play.mechanics.combat import _combat_wrapup
+
+    enc = cb["enc"]
+    _sync_pc_hp_to_combat()
+    cur = enc.current()
+    if enc.status() == "active" and cur and cur.id == "pc":
+        enc.acted = True
+        enc.end_turn()
+    guard = 0
+    while guard < 80:
+        if enc.foes_cleared() and enc.next_wave():
+            continue
+        if enc.status() != "active":
+            break
+        c = enc.current()
+        if c is None or c.id == "pc":
+            break
+        enc.ai_turn(c)
+        guard += 1
+    if enc.status() != "active":
+        res["combat"] = enc.view()
+        res["over"] = _combat_wrapup(enc, cb)
+        res["hp"] = _pc_hp()
+        return res
+    pc_u = enc.units.get("pc")
+    if pc_u:
+        _pc_hp(set_to=max(0, pc_u.hp))
+    res["combat"] = enc.view()
+    res["hp"] = _pc_hp()
+    return res
+
+
 def _apply_law(law: dict, target, out: dict, people, crof, loc) -> None:
     """Execute circle LAW. Mechanics (mech) — combat/world as before; freeform essence (flight,
     illusion, fog...) — law phrase becomes world EVENT: narration, memory, witnesses."""
@@ -85,6 +135,7 @@ def _apply_law(law: dict, target, out: dict, people, crof, loc) -> None:
     if mech.get("heal"):
         before = _pc_hp()
         _pc_hp(mech["heal"])
+        _sync_pc_hp_to_combat()
         out["narr"].append(f"Раны затягиваются — +{_pc_hp() - before} hp.")
     if mech.get("reveal"):
         _S.setdefault("looked", {})[_look_key(loc, _S.get("inside"))] = 2
@@ -96,20 +147,25 @@ def _apply_law(law: dict, target, out: dict, people, crof, loc) -> None:
         out["narr"].append("Незримый ключ поворачивается — что заперто, поддаётся.")
 
     enc = cb["enc"] if cb else None
+    pc_u = enc.units.get("pc") if enc else None
     t = enc.units.get(target) if (enc and target) else None
+    max_rng = int(law.get("range") or 0)
+    in_range = (not max_rng) or (not pc_u) or (not t) or enc.dist(pc_u, t) <= max_rng
     area = mech.get("aoe") or {}
     dmg = mech.get("damage")
     if dmg and enc:
         foes = [u for u in enc.units.values() if u.side == "foes" and not u.down()]
         if area.get("shape") in ("burst", "cloud") and t:  # AoE around target cell
-            r = area.get("radius", 1)
-            hit = [u for u in foes if max(abs(u.x - t.x), abs(u.y - t.y)) <= r]
-            out["narr"].append(f"«{law['name']}» накрывает {len(hit)} цел(и):")
-            for u in hit:
-                _spell_hit(u, dmg, out, u.id)
-            out["combat_refresh"] = True
+            if not in_range:
+                out["narr"].append("Цель слишком далеко — заклинание не дотягивается.")
+            else:
+                r = area.get("radius", 1)
+                hit = [u for u in foes if max(abs(u.x - t.x), abs(u.y - t.y)) <= r]
+                out["narr"].append(f"«{law['name']}» накрывает {len(hit)} цел(и):")
+                for u in hit:
+                    _spell_hit(u, dmg, out, u.id)
+                out["combat_refresh"] = True
         elif area.get("shape") in ("cone", "wall"):  # cone/wall from hero
-            pc_u = enc.units.get("pc")
             length = max(2, area.get("radius", 2))
             hit = [u for u in foes if pc_u and enc.dist(pc_u, u) <= length] if pc_u else foes[:3]
             out["narr"].append(f"«{law['name']}» бьёт {len(hit)} цел(и):")
@@ -117,8 +173,11 @@ def _apply_law(law: dict, target, out: dict, people, crof, loc) -> None:
                 _spell_hit(u, dmg, out, u.id)
             out["combat_refresh"] = True
         elif t and t.side == "foes" and not t.down():  # single projectile
-            _spell_hit(t, dmg, out, target)
-            out["combat_refresh"] = True
+            if not in_range:
+                out["narr"].append("Цель слишком далеко — заклинание не дотягивается.")
+            else:
+                _spell_hit(t, dmg, out, target)
+                out["combat_refresh"] = True
         else:
             out["narr"].append("Заряд собран, но метать не в кого — цель не указана.")
     elif dmg:
@@ -128,12 +187,15 @@ def _apply_law(law: dict, target, out: dict, people, crof, loc) -> None:
     if st:
         kind, turns = st.get("kind", "bound"), st.get("turns", 1)
         if enc and t and t.side == "foes" and not t.down():
-            t.status[kind] = max(t.status.get(kind, 0), turns)
-            word = {"bound": "спутан", "asleep": "усыплён", "afraid": "объят ужасом"}.get(
-                kind, kind
-            )
-            out["narr"].append(f"{t.name} {word} ({turns} р.).")
-            out["combat_refresh"] = True
+            if not in_range:
+                out["narr"].append("Цель слишком далеко — путы не дотягиваются.")
+            else:
+                t.status[kind] = max(t.status.get(kind, 0), turns)
+                word = {"bound": "спутан", "asleep": "усыплён", "afraid": "объят ужасом"}.get(
+                    kind, kind
+                )
+                out["narr"].append(f"{t.name} {word} ({turns} р.).")
+                out["combat_refresh"] = True
         else:
             out["narr"].append("Путы сплетены, но некого вязать (нужна цель в бою).")
 
@@ -180,6 +242,7 @@ def _apply_wild(comp, reason: str, out: dict) -> None:
     if eff == "boon":
         before = _pc_hp()
         _pc_hp(2 * mag)
+        _sync_pc_hp_to_combat()
         out["narr"].append(f"Нежданная удача — раны затягиваются (+{_pc_hp() - before} hp).")
         return
     if eff == "warp":
@@ -206,6 +269,7 @@ def _apply_wild(comp, reason: str, out: dict) -> None:
             return
     # backfire (and scorch when no one to burn) — recoil cripples drawer
     _pc_hp(-2 * mag)
+    _sync_pc_hp_to_combat()
     out["narr"].append(f"Отдача калечит чертящего — {2 * mag} урона.")
 
 
@@ -246,11 +310,12 @@ def _inscribe_law(comp, cls: dict):
 
 
 def _taboo(people, crof, loc, out: dict) -> int:
-    """Open combat/wild magic among townsfolk = witchcraft → manhunt (M-4, light version;
-    separate order/inquisition — second tier). In combat (lair outside city) no witnesses."""
-    if _S.get("combat"):
+    """Open combat/wild magic among townsfolk = witchcraft → manhunt (M-4).
+    Skip only outside-city fights (lairs/dungeons); city duels & watch fights have witnesses."""
+    cb = _S.get("combat")
+    if cb and (cb.get("lair") or cb.get("droom") is not None):
         return 0
-    wit = [w for w in _here(loc, crof) if people[w].role not in ("маг", "писец")]
+    wit = [w for w in _here(loc, crof) if w in people and people[w].role not in ("маг", "писец")]
     if not wit:
         return 0
     for w in wit:
@@ -280,14 +345,14 @@ def _cast_cost(comp, draw_ms, known: bool):
     return max(1, math.ceil(_draw_rate() * secs + budget))
 
 
-@router.post("/api/play/cast")
-async def cast(request: Request):
-    """Execute a circle-DRAWING (glyphs × size × position × rings). WITHOUT rolls: clean circle with
-    enough mana fires ALWAYS; ruptures — only contradictions in drawing or guttering (candle went out
-    mid-draw). Circle law manifested by LLM-lawscribe (grimoire cached); known law — instantly for fixed
-    fraction. Gate: learned glyphs only; dark law among people → manhunt."""
+def _cast_sync(body: dict) -> dict:
     city, people, crof, cr2b, loc = _play()
-    body = await request.json()
+    cb = _S.get("combat")
+    if cb and cb.get("enc"):
+        enc = cb["enc"]
+        cur = enc.current()
+        if not cur or cur.id != "pc" or enc.acted:
+            return {"error": "сейчас не твой ход", "combat": enc.view(), "mana": _mana(), "gt": _gt()}
     comp = magic_normalize(body.get("drawing") or body.get("glyphs") or [])
     target = body.get("target")
     known_g = set(_glyphs_known())
@@ -323,10 +388,6 @@ async def cast(request: Request):
         }
     guttered = (not is_known) and cost > mana_before  # candle went out mid-draw — rupture
     spend = min(mana_before, cost)
-    _mana_spend(spend)
-    _mana_grow(spend)  # burning grows mana cap
-    _fat_add(spend * (PB["burnout_fat_mult"] if guttered else 1))  # rupture exhausts harder
-    _gt_add(PB["act_min"])
     out["cast"].update(
         {
             "mode": "known" if is_known else "drawn",
@@ -341,6 +402,10 @@ async def cast(request: Request):
             if guttered and cls["kind"] != "wild"
             else cls["reason"]
         )
+        _mana_spend(spend)
+        _mana_grow(spend)
+        _fat_add(spend * (PB["burnout_fat_mult"] if guttered else 1))
+        _gt_add(PB["act_min"])
         _apply_wild(comp, reason, out)
         _taboo(people, crof, loc, out)  # wild rupture among people — witchcraft
         _pc_remember("круг ушёл вразнос", 0.4)
@@ -353,10 +418,13 @@ async def cast(request: Request):
             "fatigue": _fatigue(),
             "gt": _gt(),
         }
-        if out.get("combat_refresh") and _S.get("combat"):
-            res["combat"] = _S["combat"]["enc"].view()
-        return res
+        return _advance_combat_after_magic(res)
+    # Inscribe law BEFORE draining mana/fatigue/time so LLMUnavailable leaves player untouched.
     law, fresh = _inscribe_law(comp, cls)  # clean circle: law (LLM/grimoire cache)
+    _mana_spend(spend)
+    _mana_grow(spend)
+    _fat_add(spend)
+    _gt_add(PB["act_min"])
     law["casts"] = law.get("casts", 0) + 1
     _grimoire_put(law["hash"], law)
     out["cast"]["name"] = law["name"]
@@ -382,9 +450,16 @@ async def cast(request: Request):
         "fatigue": _fatigue(),
         "gt": _gt(),
     }
-    if out.get("combat_refresh") and _S.get("combat"):
-        res["combat"] = _S["combat"]["enc"].view()
-    return res
+    return _advance_combat_after_magic(res)
+
+
+@router.post("/api/play/cast")
+async def cast(request: Request):
+    """Execute a circle-DRAWING (glyphs × size × position × rings). Offloaded off the event loop."""
+    import anyio
+
+    body = await request.json()
+    return await anyio.to_thread.run_sync(_cast_sync, body)
 
 
 # ---------------------------------------------------------- ENCHANT (bound law) --- #
@@ -407,8 +482,18 @@ def _activate_enchant(it: dict) -> dict:
     cb = _S.get("combat")
     target = None
     if cb and cb.get("enc"):
-        target = next((u.id for u in cb["enc"].units.values() if u.side == "foes" and not u.down()), None)
+        enc = cb["enc"]
+        cur = enc.current()
+        if not cur or cur.id != "pc" or enc.acted:
+            return {"error": "сейчас не твой ход"}
+        target = next((u.id for u in enc.units.values() if u.side == "foes" and not u.down()), None)
     _apply_law(en, target, out, people, crof, loc)
+    if (
+        en.get("taboo")
+        or (en.get("mech") or {}).get("damage")
+        or (en.get("mech") or {}).get("status")
+    ):
+        _taboo(people, crof, loc, out)
     en["charges"] = int(en.get("charges", 1)) - 1
     if en["charges"] <= 0:
         it.pop("enchant", None)
@@ -418,21 +503,17 @@ def _activate_enchant(it: dict) -> dict:
     res = {"activated": True, "name": it["name"], "narr": out["narr"], "refresh": out.get("refresh"),
            "hp": _pc_hp(), "mana": _mana(), "mana_cap": _mana_cap(),
            "charges": (it.get("enchant") or {}).get("charges", 0), "gt": _gt()}
-    if out.get("combat_refresh") and cb:
-        res["combat"] = cb["enc"].view()
-    return res
+    return _advance_combat_after_magic(res)
 
 
-@router.post("/api/play/enchant")
-async def enchant_item(request: Request):
-    """Bind a drawn circle's LAW into an item instead of casting it (reuses the cast pipeline). The
-    item's чара caps the law's budget; binding costs mana like a cast; the law fires later on «применить»."""
+def _enchant_item_sync(body: dict) -> dict:
     _city, people, crof, _cr2b, loc = _play()
-    body = await request.json()
     iid = body.get("item")
     it = _store().get_item(iid)
     if not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc")):
         return {"error": "нет такой вещи"}
+    if it.get("kind") == "consumable":
+        return {"error": "расходник не держит постоянных чар."}
     cap = _enchant_cap(it)
     if cap <= 0:
         return {"error": f"«{it['name']}» не держит чар — в ней нет чары."}
@@ -453,16 +534,26 @@ async def enchant_item(request: Request):
     cost = _cast_cost(comp, body.get("draw_ms"), is_known)
     if _mana() < cost:
         return {"error": f"Маны мало: нужно {cost:g}, есть {_mana():g}. Отдохни."}
+    # Inscribe law BEFORE draining mana/time so LLMUnavailable never consumes player resources.
+    law, _fresh = _inscribe_law(comp, cls)                  # LLM on a novel circle; grimoire-cached is DET
     _mana_spend(cost)
     _mana_grow(cost)
     _gt_add(PB["act_min"])
-    law, _fresh = _inscribe_law(comp, cls)                  # LLM on a novel circle; grimoire-cached is DET
     it["enchant"] = {**{k: law.get(k) for k in _LAW_KEYS}, "charges": PB["enchant_charges"]}
     _store().save_item(it)
     _pc_save()
     return {"enchanted": True, "name": it["name"], "law": law["name"], "charges": PB["enchant_charges"],
             "narr": [f"✦ «{law['name']}» вплетён в «{it['name']}» — {PB['enchant_charges']} закл."],
             "mana": _mana(), "mana_cap": _mana_cap(), "gt": _gt()}
+
+
+@router.post("/api/play/enchant")
+async def enchant_item(request: Request):
+    """Bind a drawn circle's LAW into an item instead of casting it (reuses the cast pipeline)."""
+    import anyio
+
+    body = await request.json()
+    return await anyio.to_thread.run_sync(_enchant_item_sync, body)
 
 
 @router.get("/api/play/glyphs")

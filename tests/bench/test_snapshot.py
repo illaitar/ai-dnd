@@ -2,9 +2,8 @@
 # It must work called directly after bench_world() (before any HTTP turn), loading/refreshing
 # core._S via world._play() itself — see bench/snapshot.py docstring for the core._S-after-turn
 # finding this relies on.
-from bench.snapshot import snapshot
-
 from bench.harness import bench_world
+from bench.snapshot import snapshot
 
 
 def test_snapshot_reads_economy_and_session():

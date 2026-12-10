@@ -65,6 +65,8 @@ from .session.state import (
     _UID,
     _fresh_sess,
     _wid,
+    world_async_lock,
+    world_lock,
 )
 from .session.state import _SessProxy as _SessProxy
 from .session.state import current_world_id as current_world_id
@@ -75,12 +77,17 @@ from .session.time import _gt_set as _gt_set
 from .session.time import _mt
 from .session.time import _phase as _phase
 
+_UNLOCKED_PLAY_PATHS = ("/api/play/buildstate", "/api/play/mapimg/")
+
 
 async def _play_session(request: Request):
-    """FastAPI dependency for all /api/play/*: user by cookie → their world → world session in contextvar.
-    Dev/tests: AIDND_OPEN_PLAY=1 (or service DB is down) → shared world 1 without login."""
+    """FastAPI dependency for all /api/play/*: user by cookie/Bearer → their world → contextvar.
+    Dev/tests: AIDND_OPEN_PLAY=1 (or unconfigured local dev DB) → shared world 1 without login.
+    Serializes concurrent requests to the same world via per-world async lock."""
     uid, db_ok = None, True
-    token = request.cookies.get("aidnd_session", "")
+    auth_hdr = request.headers.get("authorization", "")
+    bearer = auth_hdr.removeprefix("Bearer ").strip() if auth_hdr.startswith("Bearer ") else ""
+    token = bearer or request.cookies.get("aidnd_session", "")
     # Prime the request body cache here (dependency shares the Request with the endpoint) so the
     # replay recorder can read the player's input from request.state without re-reading the ASGI
     # body stream in middleware (which would starve the endpoint).
@@ -89,6 +96,7 @@ async def _play_session(request: Request):
             request.state.replay_req = await request.json()
         except Exception:  # noqa: BLE001 — non-JSON / empty body
             request.state.replay_req = {}
+    from aidnd.server import db as _db
     try:
         from aidnd.server.auth import user_for_token
         from aidnd.server.db import SessionLocal
@@ -98,27 +106,54 @@ async def _play_session(request: Request):
                 u = await user_for_token(db, token)
                 uid = u.id if u else None
                 request.state.user = u
-    except Exception:  # noqa: BLE001 — service DB is down
+    except Exception:  # noqa: BLE001 — service DB error
         db_ok = False
     if uid is None:
+        prod_db = _db.DB_READY or bool(os.environ.get("AIDND_DATABASE_URL"))
+        if not db_ok and prod_db and not os.environ.get("AIDND_OPEN_PLAY"):
+            raise HTTPException(503, "сервис авторизации временно недоступен")
         if os.environ.get("AIDND_OPEN_PLAY") or not db_ok:
             if 1 not in _SESS:
-                dev_seed = int(_store().flag_get(0, "dev_seed") or 1)
-                _SESS[1] = _fresh_sess(1, dev_seed)  # dev/demo: shared world; seed grows after death
-            _CUR.set(_SESS[1])
-            request.state.wid = 1  # replay recorder: which world file to append to
+                with world_lock(1):
+                    if 1 not in _SESS:
+                        dev_seed = int(_store().flag_get(0, "dev_seed") or 1)
+                        _SESS[1] = _fresh_sess(1, dev_seed)
+            tok_cur = _CUR.set(_SESS[1])
+            request.state.wid = 1
+            path = request.url.path
+            unlocked = path == _UNLOCKED_PLAY_PATHS[0] or path.startswith(_UNLOCKED_PLAY_PATHS[1])
+            try:
+                if unlocked:
+                    yield
+                else:
+                    async with world_async_lock(1):
+                        yield
+            finally:
+                _CUR.reset(tok_cur)
             return
         raise HTTPException(401, "требуется вход")
-    _UID.set(uid)
+    tok_uid = _UID.set(uid)
     u = getattr(request.state, "user", None)
     if u is not None and not u.unlimited and _llm_used(uid) >= config.DAILY_LLM:
+        _UID.reset(tok_uid)
         raise HTTPException(
             402, "дневной лимит рассказчика исчерпан — введи код на главной или возвращайся завтра"
         )
     row = _store().user_world(str(uid)) or _store().user_world_create(str(uid))
     wid, seed = row
-    _CUR.set(_SESS.setdefault(wid, _fresh_sess(wid, seed)))
-    request.state.wid = wid  # replay recorder: which world file to append to
+    tok_cur = _CUR.set(_SESS.setdefault(wid, _fresh_sess(wid, seed)))
+    request.state.wid = wid
+    path = request.url.path
+    unlocked = path == _UNLOCKED_PLAY_PATHS[0] or path.startswith(_UNLOCKED_PLAY_PATHS[1])
+    try:
+        if unlocked:
+            yield
+        else:
+            async with world_async_lock(wid):
+                yield
+    finally:
+        _CUR.reset(tok_cur)
+        _UID.reset(tok_uid)
 
 
 router = APIRouter(tags=["play"], dependencies=[Depends(_play_session)])
@@ -135,10 +170,10 @@ def _llm_used(uid) -> int:
 
 
 def _llm_hook(role, model) -> None:
-    """Each LLM call in game loop — tick of user counter (limit without code)."""
+    """Each LLM call in game loop — atomic tick of user counter (limit without code)."""
     uid = _UID.get()
     if uid is not None:
-        _store().flag_set(0, _llm_day_key(uid), str(_llm_used(uid) + 1))
+        _store().flag_inc(0, _llm_day_key(uid), 1)
 
 
 _COLORS = ["#c98a52", "#6f8f6a", "#8a6fae", "#a86a6a", "#5f8296", "#b0894a"]
@@ -298,6 +333,7 @@ def _emo(st) -> str:
         "anger": "раздражённое",
         "fear": "настороженное",
         "distress": "подавленное",
+        "disgust": "отвращение",
     }.get(dom, "ровное")
 
 
@@ -396,10 +432,37 @@ def _menace_affect(people, wit: list, loc) -> int:
 
 def _witness_crime(people, crof, loc, npc, what: str, weight: int = 2) -> int:
     """Crime in plain sight: victim enraged, witnesses record memory (gossip spreads),
-    wanted points grow (victim reports + more eyes = hotter)."""
+    wanted points grow (victim reports + more eyes = hotter). Inside zoned buildings, people in
+    private/closed rooms or distant out-of-earshot zones do not magically witness through walls."""
     p = people[npc]
     p.state.memory.add(f"чужак {what} — я этого не забуду!", _mt(), 0.9, about=[PLAYER])
-    wit = [w for w in _here(loc, crof) if w != npc]         # bystanders (memory + wanted below)
+    settled = _here_settled(loc, crof)
+    lv = _S.get("live") or {}
+    if lv.get("loc") == loc and lv.get("zones") and lv.get("world") is not None:
+        zmap = lv.get("zonemap") or {}
+        zones_by_id = {z["id"]: z for z in lv["zones"]}
+        my_zid = zmap.get(npc) or zmap.get(PLAYER)
+        my_z = zones_by_id.get(my_zid)
+        if my_z is not None:
+            from .sound.audibility import audibility
+
+            is_priv = my_z.get("kind") in ("private", "cell", "storage")
+            wit = []
+            for w in settled:
+                if w == npc:
+                    continue
+                wzid = zmap.get(w)
+                if wzid == my_zid:
+                    wit.append(w)
+                elif not is_priv:
+                    wz = zones_by_id.get(wzid)
+                    if wz and wz.get("kind") not in ("private", "cell", "storage"):
+                        if audibility(wz, my_z, 0.75) in ("L1", "L2"):
+                            wit.append(w)
+        else:
+            wit = [w for w in settled if w != npc]
+    else:
+        wit = [w for w in settled if w != npc]
     # U1: the victim rides the SAME fan-out — target=npc hits project_event's victim branch; affect
     # (grudge + anger/fear) is owned there now, no hand-write. Bystanders still only remember.
     _crime_affect(people, [npc] + wit, npc, what, loc)

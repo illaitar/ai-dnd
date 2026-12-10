@@ -26,6 +26,7 @@ from aidnd.server.play.engine.core import (
     _gt_add,
     _gt_set,
     _here,
+    _here_settled,
     _mana_sleep,
     _menace_affect,
     _model,
@@ -188,10 +189,14 @@ def _attempt(intent: dict, sc: dict) -> dict:
     verb = intent.get("verb") or "wait"
     manner = intent.get("manner") or "openly"
     raw_npc = str(intent.get("npc") or "").strip()
+    here_ids = set(_here_settled(loc, crof)) if (crof or city is not None) else set(people)
     npc = (
         raw_npc
-        if raw_npc in people
-        else next((pid for pid, pp in people.items() if pp.name.lower() == raw_npc.lower()), None)
+        if raw_npc in here_ids and raw_npc in people
+        else next(
+            (pid for pid in here_ids if pid in people and people[pid].name.lower() == raw_npc.lower()),
+            None,
+        )
     )
     detail = str(intent.get("detail") or "")
     out: dict = {"narr": [], "refresh": False}
@@ -281,6 +286,10 @@ def _attempt(intent: dict, sc: dict) -> dict:
                 caught = roll + _PC_CAP.mod("dex") < PB["steal_dc_base"]
             _store().inv_move(_wid(), iid, "pc")
             imap.pop(nm, None)
+            if lv.get("world"):
+                for gitems in lv["world"].ground.values():
+                    if nm in gitems:
+                        gitems.remove(nm)
             _gt_add(PB["act_min"])
             if wrk and (manner != "stealthily" or caught):
                 wn = _witness_crime(people, crof, loc, wrk,
@@ -304,17 +313,19 @@ def _attempt(intent: dict, sc: dict) -> dict:
             brav = p.state.config.traits.get("bravery", 0.5)
             _gt_add(PB["act_min"])
             if roll + _PC_CAP.mod("str") >= PB["rob_dc_base"] + round(brav * PB["rob_dc_brav"]):
-                take = max(
-                    1, _store().purse_get(_wid(), npc) * PB["rob_cut_num"] // PB["rob_cut_den"]
-                )
-                _store().purse_add(_wid(), npc, -take)
-                _store().purse_add(_wid(), "pc", take)
+                cur_purse = _store().purse_get(_wid(), npc)
+                take = max(1, cur_purse * PB["rob_cut_num"] // PB["rob_cut_den"]) if cur_purse > 0 else 0
+                if take > 0:
+                    _store().purse_add(_wid(), npc, -take)
+                    _store().purse_add(_wid(), "pc", take)
                 p.state.rel(PLAYER)["fear"] = max(p.state.rel(PLAYER)["fear"], 0.8)
                 w = _witness_crime(
                     people, crof, loc, npc, "силой отнял у меня кошель", weight=PB["crime_rob"]
                 )
                 out["narr"].append(
                     f"Ты вытрясаешь из {p.name} {take} зм. Свидетелей: {w}. Город такое помнит."
+                    if take > 0
+                    else f"Ты обыскиваешь {p.name}, но кошель пуст. Свидетелей: {w}. Город такое помнит."
                 )
             else:
                 w = _witness_crime(
@@ -326,7 +337,7 @@ def _attempt(intent: dict, sc: dict) -> dict:
                     weight=PB["crime_pickpocket"],
                 )
                 out["narr"].append(f"{p.name} вырывается и поднимает крик! Свидетелей: {w}.")
-            out["fail"] = True
+                out["fail"] = True
             out["refresh"] = True
             return out
         # stealthily (default for take+npc): pickpocketing — same gate as the old button
@@ -387,7 +398,12 @@ def _attempt(intent: dict, sc: dict) -> dict:
         return out
 
     if verb == "give" and npc and intent.get("coins"):
-        amount = int(intent["coins"])
+        try:
+            amount = int(intent["coins"])
+        except (TypeError, ValueError):
+            out["narr"].append("Сколько монет отдать?")
+            out["fail"] = True
+            return out
         have = _store().purse_get(_wid(), "pc")
         if amount <= 0:
             out["narr"].append("Сколько монет отдать?")
@@ -473,11 +489,17 @@ def _attempt(intent: dict, sc: dict) -> dict:
         lv = _S.get("live") or {}
         zones_l = lv.get("zones") or []
         zn = {z["id"]: z for z in zones_l}
+        zn_by_name = {z["name"]: z["id"] for z in zones_l}
         zid = str(intent.get("zone") or "")
+        if zid not in zn:
+            zid = zn_by_name.get(zid, "")
         if zid not in zn:                            # no target — nearest other conversation
-            my = (lv.get("zonemap") or {}).get(PLAYER)
-            c = next((c for c in (lv.get("convs") or []) if c.get("zone") != my), None)
-            zid = c.get("zone") if c else None
+            my_id = (lv.get("zonemap") or {}).get(PLAYER)
+            my_name = (lv.get("zone_names") or {}).get(my_id)
+            c = next((c for c in (lv.get("convs") or [])
+                      if c.get("zone") not in (None, my_id, my_name)), None)
+            cz = c.get("zone") if c else None
+            zid = cz if cz in zn else zn_by_name.get(cz)
         if not zid or zid not in zn:
             out["narr"].append("Прислушиваться не к кому — рядом никто не шепчется.")
             out["fail"] = True
@@ -491,6 +513,7 @@ def _attempt(intent: dict, sc: dict) -> dict:
         _gt_add(PB["step_min"])
         if roll + mod >= dc:
             _S["eaves"] = {"place": (lv.get("zone_names") or {}).get(zid, z["name"]),
+                           "loc": lv.get("loc"),
                            "until": (lv.get("clock") or 0) + PB["listen_ticks"]}
             out["narr"].append(f"Восприятие: {roll}+{mod} против {dc} — ты замираешь словно "
                                f"невзначай, и слова от «{z['name']}» долетают ясно.")
@@ -653,17 +676,8 @@ def _run_plan(steps: list, sc: dict, text: str) -> dict:
     return res
 
 
-@router.post("/api/play/act")
-async def act(request: Request):
-    """Free-form action: text → LLM-intent → single resolver. No verb buttons."""
-    text = str((await request.json()).get("text") or "").strip()
-    if not text:
-        return {"narr": []}
+def _act_sync(text: str) -> dict:
     if _S.get("dungeon") and not _S.get("combat"):
-        # a dungeon crawl is its own contour (dungeon_move/_loot/_exit) — the outside-world
-        # arbiter (_play/_scene_dict/resolve) knows nothing about being underground and would
-        # narrate the surface scene inside the dungeon (context bleed); no such freeform-inside-
-        # dungeon path exists yet, so refuse honestly instead of narrating a phantom room.
         return {"narr": ["Ты в подземелье — здесь действуют ходы: осмотреться, идти в проём, "
                          "взять, выйти."], "fail": True, "gt": _gt()}
     city, people, crof, cr2b, loc = _play()
@@ -673,6 +687,16 @@ async def act(request: Request):
         return {"narr": ["(мир задумался и не понял — попробуй иначе)"], "gt": _gt()}
     res = _run_plan(it.get("plan") or [it], sc, text)
     _pc_remember(f"я: {text[:80]}", 0.2)
-    # crowd reaction defers to the client's next /live (streamed) — /act stays snappy in a crowd
     t = _world_tick_fast() if not res.get("combat") else {"feed": [], "address": []}
     return {**res, **t, "gt": _gt(), "coins": _pc_coins(), "hp": _pc_hp()}
+
+
+@router.post("/api/play/act")
+async def act(request: Request):
+    """Free-form action: text → LLM-intent → single resolver. Offloaded off the event loop."""
+    import anyio
+
+    text = str((await request.json()).get("text") or "").strip()
+    if not text:
+        return {"narr": []}
+    return await anyio.to_thread.run_sync(_act_sync, text)

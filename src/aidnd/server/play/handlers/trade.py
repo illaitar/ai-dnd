@@ -58,97 +58,120 @@ def _wares_price(it: dict, seen: dict, rel: dict, greed: float) -> int:
 
 @router.post("/api/play/askkey")
 async def askkey(request: Request):
-    """Request an NPC's key. Gated by mechanics: affinity + trust vs. greed/caution — a cashier won't give a stranger their key (honest; path to obtain — theft/trade, phase 2)."""
-    _city, people, _crof, _cr2b, _loc = _play()
+    """Request an NPC's key. Requires NPC present at current location."""
+    import anyio
+
+    from aidnd.server.play.engine.core import _here_settled
+
     b = await request.json()
-    npc = b.get("npc")
-    if npc not in people:
-        return {"error": "нет такого"}
-    p = people[npc]
-    if _spurns(p):
-        return {"error": f"{p.name} не желает иметь с тобой дела"}
-    _materialize_npc(npc, "visible")
-    want = str(b.get("key") or "").strip()  # which key exactly we're requesting (name from the chip)
-    keys = [
-        (_store().get_item(r["item_id"]), r["item_id"]) for r in _store().inventory(_wid(), npc)
-    ]
-    keys = [
-        (it, iid)
-        for it, iid in keys
-        if it and it["kind"] == "key" and (not want or it["name"] == want)
-    ]
-    if not keys:
-        return {"error": f"у {p.name} нет такого ключа при себе"}
-    rel = p.state.relationships.get(PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0})
-    tr = p.state.config.traits
-    bar = (
-        PB["askkey_base"]
-        + PB["askkey_greed"] * tr.get("greed", 0.5)
-        + PB["askkey_honesty"] * tr.get("honesty", 0.5)
-    )
-    if rel.get("affinity", 0) + rel.get("trust", 0) < bar:
-        line = _voice(p, rel, "reply", "Одолжи мне свой ключ.")
-        p.state.memory.add(
-            "незнакомец просил у меня ключ — я не дал(а)", _mt(), 0.5, about=[PLAYER]
+
+    def _run():
+        _city, people, crof, _cr2b, loc = _play()
+        npc = b.get("npc")
+        if npc not in people or npc not in _here_settled(loc, crof):
+            return {"error": "нет такого рядом"}
+        p = people[npc]
+        if _spurns(p):
+            return {"error": f"{p.name} не желает иметь с тобой дела"}
+        _materialize_npc(npc, "visible")
+        want = str(b.get("key") or "").strip()
+        keys = [
+            (_store().get_item(r["item_id"]), r["item_id"]) for r in _store().inventory(_wid(), npc)
+        ]
+        keys = [
+            (it, iid)
+            for it, iid in keys
+            if it and it["kind"] == "key" and (not want or it["name"] == want)
+        ]
+        if not keys:
+            return {"error": f"у {p.name} нет такого ключа при себе"}
+        rel = p.state.relationships.get(PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0})
+        tr = p.state.config.traits
+        bar = (
+            PB["askkey_base"]
+            + PB["askkey_greed"] * tr.get("greed", 0.5)
+            + PB["askkey_honesty"] * tr.get("honesty", 0.5)
         )
+        if rel.get("affinity", 0) + rel.get("trust", 0) < bar:
+            line = _voice(p, rel, "reply", "Одолжи мне свой ключ.")
+            p.state.memory.add(
+                "незнакомец просил у меня ключ — я не дал(а)", _mt(), 0.5, about=[PLAYER]
+            )
+            _npc_save(npc)
+            return {"given": False, "line": line}
+        it, iid = keys[0]
+        _store().inv_move(_wid(), iid, "pc")
+        p.state.memory.add(f"я доверил(а) игроку свой ключ «{it['name']}»", _mt(), 0.6, about=[PLAYER])
+        _pc_remember(f"{p.name} доверил(а) мне ключ «{it['name']}»", 0.5, about=[npc])
         _npc_save(npc)
-        return {"given": False, "line": line}
-    it, iid = keys[0]
-    _store().inv_move(_wid(), iid, "pc")
-    p.state.memory.add(f"я доверил(а) игроку свой ключ «{it['name']}»", _mt(), 0.6, about=[PLAYER])
-    _pc_remember(f"{p.name} доверил(а) мне ключ «{it['name']}»", 0.5, about=[npc])
-    _npc_save(npc)
-    return {
-        "given": True,
-        "item": _item_card(it, set()),
-        "line": _voice(p, rel, "reply", "Спасибо, что доверяешь мне ключ."),
-    }
+        return {
+            "given": True,
+            "item": _item_card(it, set()),
+            "line": _voice(p, rel, "reply", "Спасибо, что доверяешь мне ключ."),
+        }
+
+    return await anyio.to_thread.run_sync(_run)
 
 
 @router.post("/api/play/offer")
 async def offer(request: Request):
-    """Offer an item to the merchant: they appraise it with THEIR perspective (asymmetric knowledge) and name the price."""
-    _city, people, _crof, _cr2b, _loc = _play()
+    """Offer an item to a present merchant."""
+    import anyio
+
+    from aidnd.server.play.engine.core import _here_settled
+
     b = await request.json()
-    npc, iid = b.get("npc"), b.get("item")
-    p = _merchant(people, npc)
-    if not p:
-        return {"error": "он не торгует"}
-    if _spurns(p):
-        return {"error": f"{p.name} не желает иметь с тобой дела"}
-    it = _store().get_item(iid)
-    if not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc")):
-        return {"error": "у тебя нет этого"}
-    _materialize_npc(npc, "pockets")
-    seen = _npc_sees(it, _npc_cap(p), npc)
-    rel = p.state.relationships.get(PLAYER, {"affinity": 0.0})
-    greed = p.state.config.traits.get("greed", 0.5)
-    price = max(
-        0,
-        round(
-            rarity_price(seen["worth"], it.get("rarity", "common"))
-            * (PB["sell_base"] + PB["sell_aff"] * rel.get("affinity", 0) + PB["sell_greed"] * greed)
-        ),
-    )
-    price = min(price, _store().purse_get(_wid(), npc))
-    line = _voice(
-        p,
-        rel,
-        "reply",
-        f"(Я предлагаю тебе купить у меня «{it['name']}». Ты осмотрел вещь и даёшь {price} зм — "
-        f"назови эту цену вслух по-своему.)",
-    )
-    return {"price": price, "line": line, "sees_worth": seen["worth"], "gt": _gt()}
+
+    def _run():
+        _city, people, crof, _cr2b, loc = _play()
+        npc, iid = b.get("npc"), b.get("item")
+        p = _merchant(people, npc)
+        if not p or npc not in _here_settled(loc, crof):
+            return {"error": "торговца нет рядом"}
+        if _spurns(p):
+            return {"error": f"{p.name} не желает иметь с тобой дела"}
+        it = _store().get_item(iid)
+        if not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc")):
+            return {"error": "у тебя нет этого"}
+        _materialize_npc(npc, "pockets")
+        seen = _npc_sees(it, _npc_cap(p), npc)
+        rel = p.state.relationships.get(PLAYER, {"affinity": 0.0})
+        greed = p.state.config.traits.get("greed", 0.5)
+        price = max(
+            0,
+            round(
+                rarity_price(seen["worth"], it.get("rarity", "common"))
+                * (PB["sell_base"] + PB["sell_aff"] * rel.get("affinity", 0) + PB["sell_greed"] * greed)
+            ),
+        )
+        price = min(price, _store().purse_get(_wid(), npc))
+        line = _voice(
+            p,
+            rel,
+            "reply",
+            f"(Я предлагаю тебе купить у меня «{it['name']}». Ты осмотрел вещь и даёшь {price} зм — "
+            f"назови эту цену вслух по-своему.)",
+        )
+        return {"price": price, "line": line, "sees_worth": seen["worth"], "gt": _gt()}
+
+    return await anyio.to_thread.run_sync(_run)
 
 
 @router.post("/api/play/sell")
 async def sell(request: Request):
-    _city, people, _crof, _cr2b, _loc = _play()
+    from aidnd.server.play.engine.core import _here_settled
+
+    _city, people, crof, _cr2b, loc = _play()
     b = await request.json()
     npc, iid = b.get("npc"), b.get("item")
     p = _merchant(people, npc)
     it = _store().get_item(iid)
-    if not p or not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc")):
+    if (
+        not p
+        or npc not in _here_settled(loc, crof)
+        or not it
+        or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc"))
+    ):
         return {"error": "сделки не будет"}
     if _spurns(p):
         return {"error": f"{p.name} не желает иметь с тобой дела"}
@@ -165,6 +188,8 @@ async def sell(request: Request):
         ),
     )
     price = min(price, _store().purse_get(_wid(), npc))
+    if price <= 0:
+        return {"error": f"у {p.name} нет монет заплатить за это"}
     _store().inv_move(_wid(), iid, npc)
     _store().purse_add(_wid(), npc, -price)
     coins = _store().purse_add(_wid(), "pc", price)
@@ -179,11 +204,13 @@ async def sell(request: Request):
 
 @router.get("/api/play/wares")
 def wares(npc: str):
-    """What the merchant will sell (their materialized inventory, excluding keys) + prices from their perspective."""
-    _city, people, _crof, _cr2b, _loc = _play()
+    """What the merchant will sell (their materialized inventory, excluding keys) + prices."""
+    from aidnd.server.play.engine.core import _here_settled
+
+    _city, people, crof, _cr2b, loc = _play()
     p = _merchant(people, npc)
-    if not p:
-        return {"error": "он не торгует"}
+    if not p or npc not in _here_settled(loc, crof):
+        return {"error": "торговца нет рядом"}
     if _spurns(p):
         return {"error": f"{p.name} не желает иметь с тобой дела"}
     _materialize_npc(npc, "visible")
@@ -203,13 +230,22 @@ def wares(npc: str):
 
 @router.post("/api/play/buy")
 async def buy(request: Request):
-    _city, people, _crof, _cr2b, _loc = _play()
+    from aidnd.server.play.engine.core import _here_settled
+
+    _city, people, crof, _cr2b, loc = _play()
     b = await request.json()
     npc, iid = b.get("npc"), b.get("item")
     p = _merchant(people, npc)
     it = _store().get_item(iid)
-    if not p or not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), npc)):
+    if (
+        not p
+        or npc not in _here_settled(loc, crof)
+        or not it
+        or not any(r["item_id"] == iid for r in _store().inventory(_wid(), npc))
+    ):
         return {"error": "у него этого нет"}
+    if it["kind"] in ("key", "valuable"):
+        return {"error": f"{p.name} не продаёт «{it['name']}»"}
     if _spurns(p):
         return {"error": f"{p.name} не желает иметь с тобой дела"}
 

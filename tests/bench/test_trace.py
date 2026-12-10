@@ -4,9 +4,8 @@
 # without needing a live model (docs no-LLM-fallback: unit tests must not require one).
 import json
 
-from bench.trace import TraceWriter, record_turn
-
 from bench.harness import bench_world
+from bench.trace import TraceWriter, record_turn
 
 
 def test_record_turn_captures_all_four_faces():

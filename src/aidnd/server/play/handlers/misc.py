@@ -14,7 +14,7 @@ market_sell(request) -> dict : Sell from inventory; update supply/price and coin
 
 from __future__ import annotations
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from aidnd.server.play.engine.core import _pc_name, _pc_save, _pc_set_name, router
 from aidnd.server.play.engine.world import _play
@@ -31,26 +31,38 @@ async def set_hero(request: Request):
     return {"hero": _pc_name()}
 
 
+def _require_debug_owner(request: Request) -> None:
+    """Debug log contains cross-user traces — restrict to owner outside AIDND_OPEN_PLAY."""
+    import os
+
+    if os.environ.get("AIDND_OPEN_PLAY"):
+        return
+    from aidnd.server.routes_citydebug import _ALLOWED
+
+    user = getattr(request.state, "user", None)
+    if user is None or user.email not in _ALLOWED:
+        raise HTTPException(403, "лог отладки доступен только владельцу")
+
+
 @router.get("/api/play/debuglog")
-def debug_log(download: int = 0, tail: int = 0):
-    """Detailed session log (all records + full tracebacks). tail=KB — tail only;
-    download=1 — as attachment. For debugging from UI."""
+def debug_log(request: Request, download: int = 0, tail: int = 0):
+    """Detailed session log (all records + full tracebacks). Owner-only."""
     from fastapi.responses import PlainTextResponse
 
     from aidnd.server.debuglog import read_log
 
-    _play()
+    _require_debug_owner(request)
     txt = read_log(tail_bytes=(tail * 1024) if tail else None) or "(лог пуст)"
     headers = {"Content-Disposition": 'attachment; filename="play-debug.log"'} if download else {}
     return PlainTextResponse(txt, headers=headers)
 
 
 @router.post("/api/play/debuglog/clear")
-def debug_log_clear():
-    """Clear session log (clear button in UI)."""
+def debug_log_clear(request: Request):
+    """Clear session log (owner-only)."""
     from aidnd.server.debuglog import clear_log
 
-    _play()
+    _require_debug_owner(request)
     clear_log()
     return {"ok": True}
 
@@ -169,7 +181,7 @@ def journal_endpoint(limit: int = 500):
         if cid:
             groups.setdefault(cid, []).append(r)
     _KD = {"bring": "добыть", "deliver": "отнести", "visit": "наведаться",
-           "befriend": "расположить к себе", "clear": "зачистить"}
+           "befriend": "расположить к себе", "clear": "зачистить", "dead": "устранить"}
     dela = []
     for cid, thread in groups.items():
         thread.sort(key=lambda r: r["gt"])                   # story order

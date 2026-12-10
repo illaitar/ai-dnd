@@ -11,7 +11,7 @@ from __future__ import annotations
 from ..session.state import _S
 
 
-def _world_lookup(query: str, from_node: int | None = None) -> str:
+def _world_lookup(query: str, from_node: int | None = None, *, reveal: bool = False) -> str:
     """World lookup for know/ask tool call: buildings (with route from point), people (locals know locals).
     Answers ONLY with real graph/pool facts — never lets LLM hallucinate about the city."""
     from ..core import _binfo, _mark_seen  # lazy: core.py imports narrator.voice at module top
@@ -25,7 +25,8 @@ def _world_lookup(query: str, from_node: int | None = None) -> str:
         nm = info["name"]
         words = (nm + " " + info["kind"]).lower().replace("«", " ").replace("»", " ").split()
         if any(w[:5] in q for w in words if len(w) > 3):
-            _mark_seen(bid)  # told it — now you know, mark on map
+            if reveal:
+                _mark_seen(bid)  # only lift map fog when explicitly told to the player
             if from_node is not None:
                 r = city.route(from_node, kb.node)
                 if r.found:

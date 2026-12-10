@@ -207,6 +207,10 @@ def _room_fight(rid: int, units, head_sub: str, boss: bool) -> dict:
             break
         enc.ai_turn(c0)
         guard += 1
+    if enc.status() != "active":
+        from aidnd.server.play.mechanics.combat import _combat_wrapup
+
+        return {"combat": enc.view(), "over": _combat_wrapup(enc, cb), "gt": _gt()}
     pc_u = enc.units.get("pc")
     if pc_u:
         _pc_hp(set_to=max(0, pc_u.hp))
@@ -330,7 +334,6 @@ async def dungeon_loot(request: Request):
     _gt_add(PB["dungeon_loot_min"])
     narr, dice = [], None
     if rid not in st["looted"]:
-        st["looted"].add(rid)
         m = c.get("machine")
         if m and m.get("risk") == "monsters":
             units = pick_encounter(max(0.2, st["lair"]["cr"] * 0.4), st["d"]["env"],
@@ -339,6 +342,7 @@ async def dungeon_loot(request: Request):
                 narr.append(f"{m['name']}: потревожил — и {m['note'].split('—')[0].strip()} "
                             f"оборачивается бедой!")
                 return {**_room_fight(rid, units, m["name"], False), "narr": narr}
+        st["looted"].add(rid)
         t = c.get("treasure")
         if t:
             coins = t["worth"]
@@ -349,7 +353,8 @@ async def dungeon_loot(request: Request):
                 it = _pool_draw(f"dloot|{st['d']['seed']}|{rid}", holder="pc")
                 if it:
                     narr.append(f"И ещё — «{it['name']}»{_rar_tag(it)}.")
-                    _pool_add_new(it)
+                    if it.get("rarity") != "unique":
+                        _pool_add_new(it)
         elif m:
             narr.append(f"{m['name']}: {m['note']}.")
         else:
@@ -365,8 +370,9 @@ async def dungeon_loot(request: Request):
               if e["kind"] == "secret" and rid in (e["a"], e["b"])
               and eid not in st["found"]]
     if hidden:
-        n = int(_store().flag_get(_wid(), f"dsearch|{rid}") or 0) + 1
-        _store().flag_set(_wid(), f"dsearch|{rid}", str(n))
+        dkey = f"dsearch|{st['d']['seed']}|{rid}"
+        n = int(_store().flag_get(_wid(), dkey) or 0) + 1
+        _store().flag_set(_wid(), dkey, str(n))
         roll = random.Random(f"dsecret|{st['d']['seed']}|{rid}|{n}").randint(1, 20)
         mod = _PC_CAP.mod("wis")
         dice = {"roll": roll, "mod": mod, "dc": 13, "label": "Восприятие"}

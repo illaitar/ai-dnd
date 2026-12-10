@@ -148,50 +148,73 @@ def inventory():
 
 @router.post("/api/play/commission")
 async def commission(request: Request):
-    """Commission an item from an NPC artisan: they forge a derivation-graph node; their mastery + a
-    roll set the quality (via the same spark ladder as player craft)."""
-    _city, people, _crof, _cr2b, _loc = _play()
+    """Commission an item from a present NPC artisan: charges derived worth and time."""
+    from aidnd.items import derive_effects
+    from aidnd.items.graph import node_item
+    from aidnd.server.play.engine.core import _here_settled
+
+    _city, people, crof, _cr2b, loc = _play()
     npc = (await request.json()).get("npc")
-    if npc not in people:
-        return {"error": "нет такого"}
+    if npc not in people or npc not in _here_settled(loc, crof):
+        return {"error": "мастера нет рядом"}
     p = people[npc]
     node_id = _ROLE_NODE.get(p.role)
     if not node_id:
         return {"error": f"{p.name} не берётся за ремесло"}
     if _spurns(p):
         return {"error": f"{p.name} не желает иметь с тобой дела"}
+    fee = max(1, int(derive_effects(node_item(node_id, "plain")).get("worth") or 1))
+    if _pc_coins() < fee:
+        return {"error": f"не хватает монет (заказ стоит {fee} зм)"}
+    _store().purse_add(_wid(), "pc", -fee)
+    _store().purse_add(_wid(), npc, fee)
+    _gt_add(PB["trade_min"])
     n = len(_store().inventory(_wid()))
     cap = _npc_cap(p)
     roll = random.Random(f"comm|{npc}|{n}").randint(1, 20)
     band = _craft_band(PB["craft_base"] + max(cap.mod("dex"), cap.mod("int")) + roll)
     band = "crude" if band == "waste" else band            # a commission is always delivered (no waste)
     made = _put_graph_item(node_id, band, masterwork=(band == "exquisite"), seed=f"comm|{npc}|{n}")
-    return {"item": _item_card(_store().get_item(made), set()), "maker": p.name, "recipe": node_id}
+    return {"item": _item_card(_store().get_item(made), set()), "maker": p.name, "recipe": node_id,
+            "price": fee, "coins": _pc_coins(), "gt": _gt()}
 
 
 @router.post("/api/play/repair")
 async def repair_item(request: Request):
-    _city, people, _crof, _cr2b, _loc = _play()
+    from aidnd.server.play.engine.core import _here_settled
+
+    _city, people, crof, _cr2b, loc = _play()
     b = await request.json()
     iid, npc = b.get("item"), b.get("npc")
     it = _store().get_item(iid)
-    if not it:
+    if not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc")):
         return {"error": "нет предмета"}
     p = people.get(npc)
-    if not p or p.role not in _ROLE_NODE:
-        return {"error": "он не мастер"}
+    if not p or npc not in _here_settled(loc, crof) or p.role not in _ROLE_NODE:
+        return {"error": "рядом нет мастера"}
     if _spurns(p):
         return {"error": f"{p.name} не станет тебе помогать"}
+    fee = max(1, int(it.get("worth") or 1) // 5)
+    if _pc_coins() < fee:
+        return {"error": f"не хватает монет (починка стоит {fee} зм)"}
     pr = (it.get("attrs") or {}).get("прочность")
     if pr and pr.get("true", 0) < pr.get("surface", 0):    # a hidden crack → a smith mends it
         pr["true"] = pr["surface"]
+        _store().purse_add(_wid(), "pc", -fee)
+        _store().purse_add(_wid(), npc, fee)
+        _gt_add(PB["trade_min"])
         _store().save_item(it)
-        return {"item": _item_card(it, _known(iid)), "note": "трещину заделали — как новое", "by": p.name}
+        return {"item": _item_card(it, _known(iid)), "note": "трещину заделали — как новое",
+                "by": p.name, "price": fee, "coins": _pc_coins(), "gt": _gt()}
     d = it.get("durability")
     if d:                                                  # legacy durability item → restore condition
         d["current"] = d["max"]
+        _store().purse_add(_wid(), "pc", -fee)
+        _store().purse_add(_wid(), npc, fee)
+        _gt_add(PB["trade_min"])
         _store().save_item(it)
-        return {"item": _item_card(it, _known(iid)), "note": "как новое", "by": p.name}
+        return {"item": _item_card(it, _known(iid)), "note": "как новое",
+                "by": p.name, "price": fee, "coins": _pc_coins(), "gt": _gt()}
     return {"error": "чинить нечего"}
 
 
@@ -200,16 +223,18 @@ async def use_item(request: Request):
     _play()
     iid = (await request.json()).get("item")
     it = _store().get_item(iid)
-    if not it:
+    if not it or not any(r["item_id"] == iid for r in _store().inventory(_wid(), "pc")):
         return {"error": "нет предмета"}
     if it.get("enchant"):
         from aidnd.server.play.handlers.magic import _activate_enchant
         return _activate_enchant(it)
-    if it.get("kind") == "consumable" or not it.get("durability"):
+    if it.get("kind") == "consumable":
         fx = _apply_consumable(it)                          # heal / mana from attrs (banded, code-owned)
         _store().inv_move(_wid(), iid, "used")              # drunk/consumed — item is gone
         return {"consumed": True, "name": it["name"], "effects": fx,
                 "hp": _pc_hp(), "mana": _mana(), "mana_cap": _mana_cap(), "gt": _gt()}
+    if not it.get("durability"):
+        return {"error": f"«{it['name']}» нельзя просто применить из сумки"}
     ev = item_use(it, 1)
     _store().save_item(it)
     return {"item": _item_card(it, _known(iid)), "event": ev}

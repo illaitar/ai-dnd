@@ -164,7 +164,7 @@ def _take_incident(job_or_inc: dict) -> None:
 
     kind = job_or_inc.get("kind") or job_or_inc.get("goal")
     j_beat(jid, "accept", {"giver_name": giver_name or "гильдия", "kind": kind,
-                           "what": name, "reward": reward})
+                           "want": name, "what": name, "reward": reward})
 
 
 @router.post("/api/play/board_take")

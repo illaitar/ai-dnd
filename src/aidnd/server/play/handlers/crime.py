@@ -14,12 +14,13 @@ from fastapi import Request
 
 from aidnd.mind import World as MWorld
 from aidnd.server.play.engine.core import (
-    _PC_CAP,
     _S,
     PB,
     PLAYER,
     _gt,
     _gt_add,
+    _here_settled,
+    _pc_cap_eff,
     _pc_remember,
     _store,
     _wid,
@@ -33,12 +34,11 @@ from aidnd.server.play.mechanics.items import _item_card, _materialize_npc, _pc_
 
 @router.post("/api/play/steal")
 async def steal(request: Request):
-    """Pickpocket attempt: player dex vs victim attentiveness. Failure = caught + witnesses saw
-    (memory+gossip will spread). Success silent — but it's a crime, recorded in the world."""
+    """Pickpocket attempt: player dex vs victim attentiveness. Requires NPC present at loc."""
     _city, people, crof, _cr2b, loc = _play()
     npc = (await request.json()).get("npc")
-    if npc not in people:
-        return {"error": "нет такого"}
+    if npc not in people or npc not in _here_settled(loc, crof):
+        return {"error": "нет такого рядом"}
     p = people[npc]
     _materialize_npc(npc, "pockets")
     n = int(_store().flag_get(_wid(), f"steal|{npc}") or 0) + 1
@@ -48,12 +48,9 @@ async def steal(request: Request):
     roll = random.Random(f"steal|{npc}|{n}").randint(1, 20)
     dc = PB["steal_dc_base"] + round(att * PB["steal_dc_att"])
     _gt_add(PB["act_min"])
-    if roll + _PC_CAP.mod("dex") < dc:  # CAUGHT
-        # U1/last-two-warts: ride the SAME funnel the other crime sites use — victim affect (anger,
-        # anchored grudge, affinity floor) now owned by project_event's victim branch, not hand-written
-        # here; bystanders get their memory line; wanted+karma stain applied inside.
+    if roll + _pc_cap_eff().mod("dex") < dc:  # CAUGHT
         wit = _witness_crime(people, crof, loc, npc, "лез мне в карман", weight=PB["crime_pickpocket"])
-        rel = p.state.rel(PLAYER)
+        rel = p.state.relationships.get(PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0})
         _pc_remember(f"попался на краже у {p.name} — при {wit} свидетелях", 0.7, about=[npc])
         return {
             "caught": True,

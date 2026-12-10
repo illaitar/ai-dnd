@@ -23,7 +23,7 @@ def _fatigue() -> int:
 
 
 def _fat_add(spent: float) -> None:
-    """Burnout after cast: fatigue from burned mana, lasts longer with bigger burnout."""
+    """Burnout after cast: fatigue accumulates and never shortens an existing longer burnout."""
     pts = 1 + int(spent) // PB["fatigue_div"]
     _S["fat"] = _fatigue() + pts
-    _S["fat_until"] = _gt() + pts * PB["fatigue_min_per_pt"]
+    _S["fat_until"] = max(int(_S.get("fat_until", 0)), _gt() + pts * PB["fatigue_min_per_pt"])

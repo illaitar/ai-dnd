@@ -90,7 +90,20 @@ def _stage(n: int, text: str, of: int = 8) -> None:
 
 
 def _play():
+    from ..session.state import world_lock
+
     if _S["city"] is None:
+        with world_lock(_wid()):
+            _play_build()
+    from ..world import _apply_routine
+    _apply_routine()  # spots = f(time): daily schedule
+    return _S["city"], _S["people"], _S["crof"], _S["cr2b"], _S["loc"]
+
+
+def _play_build() -> None:
+    if _S["city"] is not None:
+        return
+    if True:
         _stage(1, "Чертим улицы и кварталы…")
         params = CityParams(seed=_S["seed"], key_buildings=12, river=True, walls=True, segment=16)
         city = generate(params)
@@ -132,7 +145,7 @@ def _play():
         #     files trigger a one-time render.
         import json as _json
 
-        from .mappng import map_file, map_meta, render_map_rasters
+        from .mappng import PHASES, map_file, map_meta, render_map_rasters
 
         _wg = _wid()
         _sd = str(_S["seed"])
@@ -142,7 +155,10 @@ def _play():
             else None
         )
         _map_seed = _store().flag_get(_wg, "map_seed")
-        _need_raster = map_file(_wg, "day.png") is None or (
+        _all_rasters = all(map_file(_wg, f"{ph}.png") is not None for ph in PHASES) and (
+            map_file(_wg, "idmap.png") is not None
+        )
+        _need_raster = (not _all_rasters) or (
             _map_seed is not None and _map_seed != _sd  # seed changed → a different town
         )
         _vis = visual(params) if (_gc is None or _need_raster) else None
@@ -180,6 +196,3 @@ def _play():
             _S["inside"], _S["room"] = row["inside"], row.get("room")
             _S["zone"] = row.get("zone")             # and place in hall — also position
         _S["build_stage"] = None                     # built — the progress bar may retire
-    from ..world import _apply_routine
-    _apply_routine()  # spots = f(time): daily schedule
-    return _S["city"], _S["people"], _S["crof"], _S["cr2b"], _S["loc"]

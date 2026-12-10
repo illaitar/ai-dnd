@@ -139,6 +139,10 @@ def map_img(name: str):
 @router.post("/api/play/move")
 async def move(request: Request):
     city, people, crof, cr2b, loc = _play()
+    if _S.get("combat"):
+        return {"error": "сначала закончи бой"}
+    if _S.get("dungeon"):
+        return {"error": "ты в подземелье — выберись наружу"}
     to = (await request.json()).get("to")
     try:
         to = int(to)
@@ -159,6 +163,9 @@ async def move(request: Request):
     seg = route_nodes[: route_nodes.index(dest) + 1] if dest in route_nodes else [dest]
     path = [xy[n] for n in seg if n in xy]
     _S["loc"] = dest
+    _S["inside"] = None
+    _S["room"] = None
+    _S["zone"] = None
     _S["dlg"] = None  # left — conversation interrupted
     _gt_add(PB["step_min"] * max(1, len(seg) - 1))  # travel time: minutes per step taken
     _apply_routine()  # world may shift phases during travel
@@ -286,6 +293,12 @@ async def go_room(request: Request):
             if not has_key:
                 out["narr"].append(f"«{want}» заперто — нужен ключ здешнего хозяина.")
                 return {**out, **_scene_dict(city, people, crof, cr2b, loc), "gt": _gt()}
+        elif acc == "hidden":
+            from aidnd.server.play.engine.world import _looked_level
+
+            if _looked_level(loc, inside) < 2:
+                out["narr"].append("Ты не видишь туда прохода — сначала присмотрись получше.")
+                return {**out, **_scene_dict(city, people, crof, cr2b, loc), "gt": _gt()}
         _S["room"] = want
         out["narr"].append(f"Ты проходишь в: {want}.")
     _S["dlg"] = None  # moved to different room — conversation broken
@@ -306,6 +319,7 @@ async def go_room(request: Request):
 async def exit_building(request: Request):
     city, people, crof, cr2b, loc = _play()
     _S["inside"] = None
+    _S["room"] = None
     _S["zone"] = None
     _S["dlg"] = None  # exited — hall conversation interrupted
     _gt_add(PB["give_min"])
@@ -320,12 +334,18 @@ async def exit_building(request: Request):
     }
 
 
-@router.post("/api/play/live")
-async def live(request: Request):
-    """Wait button: spend time, give world a turn. (No polling — world is turn-based.)"""
+def _live_sync() -> dict:
     _play()
     t = _world_tick()
     return {**t, "gt": _gt(), "coins": _pc_coins(), "hp": _pc_hp()}
+
+
+@router.post("/api/play/live")
+async def live(request: Request):
+    """Wait button: spend time, give world a turn. Offloaded to worker thread so event loop stays responsive."""
+    import anyio
+
+    return await anyio.to_thread.run_sync(_live_sync)
 
 
 # ─────────────────────────── BUILDING PLAN (paper, docs/locations.md stage C) ──

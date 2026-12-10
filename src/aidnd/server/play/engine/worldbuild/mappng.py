@@ -128,15 +128,28 @@ def render_map_rasters(wid: int, vis: dict, fresh: bool = False) -> None:
     Idempotent by file presence; fresh=True wipes first (a different town on the same world id).
     The load path calls this only when the files are missing/stale — never to redraw an existing
     map (see assembly._play)."""
+    import tempfile
+
     import cairosvg
 
     w, h = vis["W"], vis["H"]
     out_dir = os.path.join(_MAPS_DIR, f"w{wid}")
-    if fresh and os.path.isdir(out_dir):
-        import shutil
-
-        shutil.rmtree(out_dir, ignore_errors=True)
     os.makedirs(out_dir, exist_ok=True)
+
+    def _write_png_atomic(svg_text: str, dst: str, width: int) -> None:
+        fd, tmp = tempfile.mkstemp(prefix=".tmp_", suffix=".png", dir=out_dir)
+        os.close(fd)
+        try:
+            cairosvg.svg2png(bytestring=svg_text.encode("utf-8"), write_to=tmp, output_width=width)
+            os.replace(tmp, dst)
+        except Exception:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            raise
+
     ru = {"morning": "утреннюю", "day": "дневную", "evening": "вечернюю", "night": "ночную"}
     for phase in PHASES:
         try:  # real build progress for the client bar (no session in offline scripts — skip)
@@ -146,22 +159,16 @@ def render_map_rasters(wid: int, vis: dict, fresh: bool = False) -> None:
         except Exception:  # noqa: BLE001
             pass
         path = os.path.join(out_dir, f"{phase}.png")
-        if not os.path.exists(path):
+        if fresh or not os.path.exists(path):
             svg = (
                 f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">'
                 + _palette_inner(vis["inner"], phase)
                 + "</svg>"
             )
-            cairosvg.svg2png(
-                bytestring=svg.encode("utf-8"), write_to=path, output_width=w * _SCALE
-            )
+            _write_png_atomic(svg, path, w * _SCALE)
     idpath = os.path.join(out_dir, "idmap.png")
-    if not os.path.exists(idpath):
-        cairosvg.svg2png(
-            bytestring=_idmap_svg(vis["polys"], w, h).encode("utf-8"),
-            write_to=idpath,
-            output_width=w * _ID_SCALE,
-        )
+    if fresh or not os.path.exists(idpath):
+        _write_png_atomic(_idmap_svg(vis["polys"], w, h), idpath, w * _ID_SCALE)
 
 
 def map_file(wid: int, name: str) -> str | None:

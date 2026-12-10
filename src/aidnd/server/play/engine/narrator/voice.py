@@ -127,7 +127,9 @@ def _character_bits(p) -> list[str]:
     for k, v in morals.items():
         parts.append(f"{_MORAL_RU.get(k, k)} тебе {'претит' if v < 0 else 'нипочём'}")
     if taboos:
-        parts.append("для тебя мерзость: " + ", ".join(taboos[:3]))
+        _distinct = [t for t in taboos if t not in ("людоедство", "кровосмешение", "осквернение-мёртвых")]
+        shown_taboos = (_distinct or taboos)[:3]
+        parts.append("для тебя мерзость: " + ", ".join(shown_taboos))
     if rank and rank not in ("простолюдин", "горожанин"):
         parts.append(f"ты родом {rank}")
     if standing.get("notoriety", 0) >= 0.5:
@@ -143,7 +145,7 @@ def _character_bits(p) -> list[str]:
             "пусть это звучит в твоих словах."
         )
     # boast beat (§10 LOCKED) — high self-regard talks bigger than warranted (emergent, not scripted)
-    if _self_regard(tr) > 0.8:
+    if _self_regard(tr) > 0.62:
         out.append(
             "Ты держишься с бахвальством, говоришь о себе БОЛЬШЕ, чем заслужил, "
             "рисуешься и заносишься."
@@ -227,9 +229,24 @@ def _voice(
             "настоящему вы не знакомы. Не выдумывай общих дел, прежних разговоров или дружбы, "
             "держись сдержанно и нейтрально."
         )
-    mems = p.state.memory.recall(player_text or "разговор с чужаком-игроком", now=_mt(), k=5)
-    mine = [m for m in mems if PLAYER in (m.about or [])]
-    other = [m for m in mems if PLAYER not in (m.about or [])]
+    now_mt = _mt()
+    mems = p.state.memory.recall(player_text or "разговор с чужаком-игроком", now=now_mt, k=5)
+    # Guarantee a dedicated slot for the most salient memories ABOUT THIS PLAYER (so mundane chat
+    # never drowns out a murder/robbery/debt involving the interlocutor).
+    player_all = [m for m in p.state.memory.items if PLAYER in (m.about or [])]
+    player_pinned = sorted(
+        player_all,
+        key=lambda m: (m.importance, m.t),
+        reverse=True,
+    )[:3]
+    seen_ids = set()
+    mine = []
+    for m in player_pinned + [m for m in mems if PLAYER in (m.about or [])]:
+        if m.id not in seen_ids:
+            seen_ids.add(m.id)
+            mine.append(m)
+    mine = mine[:5]
+    other = [m for m in mems if PLAYER not in (m.about or [])][:3]
     if mine:  # continuity: NPC remembers YOU exactly
         bits.append("ТЫ ПОМНИШЬ О СОБЕСЕДНИКЕ: " + "; ".join(m.text for m in mine) + ".")
     if other:  # other — background, NOT about the interlocutor
@@ -239,7 +256,7 @@ def _voice(
             + "."
         )
     if player_text:  # question about world → lookup immediately (no invention)
-        info = _world_lookup(player_text, _S.get("loc"))
+        info = _world_lookup(player_text, _S.get("loc"), reveal=False)
         if "не скажу" not in info:
             bits.append(
                 f"СПРАВКА МИРА (это истина — придерживайся её, имена и места не выдумывай): {info}."
@@ -254,7 +271,7 @@ def _voice(
         "Если для ответа НУЖЕН факт о городе или людях (где что находится, кто есть кто) — "
         'верни СТРОГО JSON {"ask": "<короткий вопрос>"} вместо реплики: получишь справку и ответишь.'
     )
-    acquainted = any(PLAYER in (m.about or []) for m in p.state.memory.items)
+    acquainted = (tier == "known") and any(PLAYER in (m.about or []) for m in p.state.memory.items)
     user = (
         (
             "К тебе снова подошёл тот самый человек, которого ты помнишь, — поприветствуй его "
@@ -313,7 +330,7 @@ def _voice(
 
     d = _parse(content)
     if d and d.get("ask"):  # tool call ask: world lookup → second pass
-        info = _world_lookup(str(d["ask"]), _S.get("loc"))
+        info = _world_lookup(str(d["ask"]), _S.get("loc"), reveal=False)
         msgs += [
             {"role": "assistant", "content": content},
             {
@@ -326,9 +343,16 @@ def _voice(
         d = _parse(content)
     if d and d.get("say"):
         _S["last_tone"] = d.get("player_tone") or "neutral"
-        return str(d["say"]).strip() or f"{p.name} молчит."
+        say_txt = str(d["say"]).strip()
+        if not say_txt:
+            from aidnd.inference import LLMBadOutput
+            raise LLMBadOutput(f"voice: пустая реплика ({p.id})")
+        return say_txt
+    if not content or d is not None or content.startswith("{"):
+        from aidnd.inference import LLMBadOutput
+        raise LLMBadOutput(f"voice: некорректный JSON ответа ({p.id})")
     _S["last_tone"] = "neutral"
-    return content or f"{p.name} молчит."
+    return content
 
 
 def _topics_for(p) -> list:

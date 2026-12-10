@@ -87,7 +87,10 @@ def _plain_want(seed: dict, names: dict) -> str:
 def _evidence_facts(seed: dict, deeds: dict, names: dict) -> list:
     facts = []
     for i in seed.get("evidence", []):
-        d = deeds.get(i.split(":", 1)[1] if i.startswith("deed:") else i)   # anchors carry deed:-prefix (seeds.py)
+        raw = i.split(":", 1)[1] if i.startswith("deed:") else i   # anchors carry deed:-prefix (seeds.py)
+        d = deeds.get(raw)
+        if d is None and isinstance(raw, str) and raw.isdigit():
+            d = deeds.get(int(raw))
         if not d:
             continue
         what = d.get("data", {}).get("what") or d.get("verb")

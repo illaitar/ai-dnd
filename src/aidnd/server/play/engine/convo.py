@@ -76,7 +76,7 @@ def conv_tick(lv: dict, place_of) -> None:
                 c["debt"] = None                        # question lingered and burned out — fact of conversation
         if c.get("zone"):
             c["members"] = [m for m in c["members"]
-                            if place_of(m) in (c["zone"], None)]
+                            if place_of(m) == c["zone"]]
         if len(c["members"]) < 2 or c["quiet"] >= QUIET_DIE:
             _convs(lv).remove(c)
 

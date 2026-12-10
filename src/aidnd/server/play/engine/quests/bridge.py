@@ -49,19 +49,36 @@ def done_any_met(ct: dict, giver_state) -> bool:
     return any(_met(cond, state, world) for cond in (ct.get("done_any") or []))
 
 
+def _done_matches(m_done: dict, target: dict) -> bool:
+    if dict(m_done) == dict(target):
+        return True
+    from aidnd.server.play.engine.core import _S
+    from aidnd.server.play.engine.quests.seeds import _resolve_done
+
+    people = _S.get("people") or {}
+    if people:
+        resolved = _resolve_done(m_done, people)
+        if resolved is not None and dict(resolved) == dict(target):
+            return True
+    return False
+
+
 def _anchor_idx(ct: dict, agendas: list, target: dict) -> int | None:
     """Which of the giver's agendas this quest anchors. Prefer the explicit seed evidence tag
-    'agenda:<pid>:<idx>' (spec §4 data model); else fall back to the agenda whose CURRENT milestone
-    IS this predicate (an unadvanced anchor)."""
+    'agenda:<pid>:<idx>' when it points to a matching open milestone; else scan agendas."""
     for ev in ((ct.get("seed") or {}).get("evidence") or []):
         if isinstance(ev, str) and ev.startswith("agenda:"):
             try:
-                return int(ev.rsplit(":", 1)[1])
+                idx = int(ev.rsplit(":", 1)[1])
             except (ValueError, IndexError):
-                pass
+                continue
+            if 0 <= idx < len(agendas):
+                m = agendas[idx].current()
+                if m is not None and _done_matches(m.done, target):
+                    return idx
     for i, ag in enumerate(agendas):
         m = ag.current()
-        if m is not None and dict(m.done) == dict(target):
+        if m is not None and _done_matches(m.done, target):
             return i
     return None
 
@@ -84,7 +101,7 @@ def quest_writeback(ct: dict, giver_state, manager=None) -> bool:
         return False
     ag = agendas[idx]
     m = ag.current()
-    if m is None or dict(m.done) != dict(done_any[0]):   # already advanced / different milestone
+    if m is None or not _done_matches(m.done, done_any[0]):   # already advanced / different milestone
         return False
     ag.cursor += 1                                        # agenda.py:42 — the honest bridge fires
     if ag.cursor >= len(ag.milestones):                  # whole ambition reached → form a new one

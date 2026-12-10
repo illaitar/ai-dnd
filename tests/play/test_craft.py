@@ -100,6 +100,24 @@ def test_crafted_weapon_feeds_combat_and_prices(world):
     assert view(made)["worth"] == derive_effects(made)["worth"]   # trade prices off derived worth
 
 
+def test_novel_combine_forges_an_exploding_arrow(world):
+    from aidnd.items import derive_effects
+    from aidnd.server.play.engine.session.persist import _store
+    from aidnd.server.play.engine.session.state import _wid
+    from aidnd.server.play.mechanics.items import _do_craft, _put_graph_item
+
+    _put_graph_item("стрела", "plain")                        # hold the two things to join
+    _put_graph_item("пороховой заряд", "plain")
+    out = {"narr": []}
+    _do_craft("привяжи пороховой заряд к стреле", out)        # a combine-intent, no known target
+    after = [_store().get_item(r["item_id"]) for r in _store().inventory(_wid(), "pc")]
+    names = [it["name"] for it in after if it]
+    assert "стрела" not in names and "пороховой заряд" not in names   # inputs consumed
+    combined = next((it for it in after if it and it.get("form") == "стрела" and it.get("attrs")), None)
+    assert combined is not None                              # a novel projectile was forged
+    assert [m for m in derive_effects(combined)["mods"] if m["target"] == "special:взрыв"]   # it explodes
+
+
 def test_role_nodes_all_resolve():
     from aidnd.items.graph import item_graph
     from aidnd.server.play.mechanics.items import _ROLE_NODE
@@ -133,8 +151,10 @@ def test_commission_forges_graph_item_and_repair_mends_a_flaw(world):
         async def json(self):
             return self.d
 
-    _city, people, *_ = _play()
+    _city, people, crof, _cr2b, loc = _play()
     npc = next(pid for pid, p in people.items() if p.role in _ROLE_NODE)
+    crof[npc] = loc                                          # stand beside the artisan
+    _store().purse_add(1, "pc", 100)                         # pay for commission & repair
     res = asyncio.run(commission(Req({"npc": npc})))
     assert "error" not in res and res.get("item")            # the artisan forged a graph item
 

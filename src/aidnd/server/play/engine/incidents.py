@@ -32,6 +32,7 @@ from aidnd.server.play.engine.core import (
     _S,
     PB,
     _gt,
+    _npc_save,
     _store,
     _wid,
 )
@@ -160,7 +161,8 @@ def _try_build(t: dict, alive: dict, dead: set, rng) -> dict | None:
     if t["foe"] == "citizens":                        # gang of their own: townspeople with malice
         rogues = [pid for pid, p in alive.items()
                   if p.state.config.traits.get("malice", 0.5) >= PB["incident_gang_malice"]
-                  and p.role not in ("стражник",) and pid != inc.get("patron")]
+                  and p.role not in ("стражник",) and pid != inc.get("patron")
+                  and pid != inc.get("captive")]
         if len(rogues) < 2:
             return None
         inc["members"] = rng.sample(rogues, min(4, max(2, len(rogues) // 3 or 2)))
@@ -218,6 +220,12 @@ def gang_morning() -> list:
                       data={"coins": take, "gang": inc["id"]})
         people[mark].state.memory.add("ночью обчистили мой дом — шайка распоясалась",
                                       _gt() // 10, 0.8)
+        _npc_save(mark)
+        if actor in people:
+            people[actor].state.memory.add(
+                f"ночью с шайкой обчистили дом ({people[mark].name}) — добыли {take} зм в общак",
+                _gt() // 10, 0.75, kind="event", about=[mark])
+            _npc_save(actor)
         news.append(f"ночью обчистили дом ({people[mark].name}) — шайка наглеет")
     return news
 
@@ -258,21 +266,26 @@ def incident_resolve(inc_id: str, fell_members: list) -> list:
     narr = []
     reward = inc.get("reward", 4)
     giver = inc.get("giver", "guild")
-    pay = min(reward, _store().purse_get(_wid(), giver)) if giver != "guild" else reward
+    payer = giver if giver != "guild" else "guild"
+    pay = min(reward, _store().purse_get(_wid(), payer))
     src = people[giver].name if giver in people else "Гильдия"
-    _store().purse_add(_wid(), giver if giver != "guild" else "guild", -pay)
-    total = _store().purse_add(_wid(), "pc", pay)
+    if pay > 0:
+        _store().purse_add(_wid(), payer, -pay)
+        total = _store().purse_add(_wid(), "pc", pay)
+    else:
+        total = _store().purse_get(_wid(), "pc")
     narr.append(f"{src} платит уговорённое: +{pay} зм (кошель: {total}).")
     if inc.get("captive"):
         _store().flag_del(_wid(), f"captive|{inc['captive']}")
         nm = inc.get("captive_name", "спасённый")
         narr.append(f"{nm} на свободе — сам доберётся до родни, а те не забудут.")
-        for _pid, p in people.items():
+        for kpid, p in people.items():
             if _fam(p.name) == _fam(nm):
                 rel = p.state.rel("pc")
                 rel["affinity"] = min(1.0, rel["affinity"] + 0.35)
                 p.state.memory.add(f"этот человек вернул нам {nm}", _gt() // 10, 0.9,
                                    about=["pc"])
+                _npc_save(kpid)
     if inc.get("stash"):
         cut = inc["stash"] // 3
         back = inc["stash"] - cut
@@ -281,6 +294,7 @@ def incident_resolve(inc_id: str, fell_members: list) -> list:
             if vid in people:
                 people[vid].state.memory.add("мне вернули украденное!", _gt() // 10, 0.8,
                                              about=["pc"])
+                _npc_save(vid)
         _store().purse_add(_wid(), "pc", cut)
         narr.append(f"Схрон: {back} зм возвращаются людям, твоя доля — {cut} зм.")
     for pid in fell_members:                          # fallen — real dead of the city
@@ -293,6 +307,7 @@ def incident_resolve(inc_id: str, fell_members: list) -> list:
         rel = p.state.rel("pc")
         rel["affinity"] = min(1.0, rel["affinity"] + 0.3)
         p.state.memory.add(f"он разобрался: {inc['title']}", _gt() // 10, 0.85, about=["pc"])
+        _npc_save(inc["patron"])
     _deeds.record("pc", "clear", obj=inc["title"], place=inc.get("place", ""), witnesses=[])
     d = {k: v for k, v in inc.items() if k not in ("id", "status")}
     _store().save_contract(_wid(), inc["id"], "inc_done", d)

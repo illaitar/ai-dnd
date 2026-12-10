@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import re
 
+import anyio
 from fastapi import Request
 
 from aidnd.inference import LLMBadOutput, LLMUnavailable
@@ -120,11 +121,20 @@ _WORK_INTEREST_RE = re.compile(
     re.IGNORECASE,
 )
 
+_APOLOGY_RE = re.compile(
+    r"(прости|извини|виноват|не хотел|погорячил|помирим|мир\b|зря я)",
+    re.IGNORECASE,
+)
+
 
 @router.post("/api/play/talk")
 async def talk(request: Request):
-    _city, people, crof_, _cr2b, loc_ = _play()
     npc = (await request.json()).get("npc")
+    return await anyio.to_thread.run_sync(_talk_sync, npc)
+
+
+def _talk_sync(npc):
+    _city, people, crof_, _cr2b, loc_ = _play()
     if npc not in people:
         return {"error": "нет такого"}
     if npc not in _here_settled(loc_, crof_):  # interaction surface: a transit walker is not a talk target
@@ -143,10 +153,6 @@ async def talk(request: Request):
     _gt_add(PB["talk_min"])
     st = p.state
     st.needs["social"] = max(st.needs.get("social", 0.0), 0.4)
-    if first:  # introduction goes into memory OF BOTH
-        st.memory.add("незнакомец (игрок) подошёл и заговорил со мной", _mt(), 0.4, about=[PLAYER])
-        _pc_remember(f"я познакомился с {p.name} ({p.role})", 0.45, about=[npc])
-        _npc_save(npc)
     _materialize_npc(npc, "visible")  # visible (gear+keys) — real items
     rel = st.relationships.get(PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0})
     per = p.persona or {}
@@ -188,6 +194,12 @@ async def talk(request: Request):
             data.pop("giver_next_line", None)           # spoken once
             _store().save_contract(_wid(), _ct["id"], "active", data)
             break
+    line = _voice(p, rel, "greet", has_offer=has_offer, offer_pitch=offer_pitch,
+                  twist_line=gnl, active_pitch=active_pitch)
+    if first:  # record first-contact memory AFTER greeting so _voice sees true first contact
+        st.memory.add("незнакомец (игрок) подошёл и заговорил со мной", _mt(), 0.4, about=[PLAYER])
+        _pc_remember(f"я познакомился с {p.name} ({p.role})", 0.45, about=[npc])
+        _npc_save(npc)
     return {
         "name": p.name,
         "role": p.role,
@@ -209,8 +221,7 @@ async def talk(request: Request):
         "known": known,
         "gt": _gt(),
         "topics": _topics_for(p),
-        "line": _voice(p, rel, "greet", has_offer=has_offer, offer_pitch=offer_pitch,
-                       twist_line=gnl, active_pitch=active_pitch),
+        "line": line,
         "twist_line": gnl,
         "gnaw": _gnaw_for(npc),
     }
@@ -218,8 +229,12 @@ async def talk(request: Request):
 
 @router.post("/api/play/say")
 async def say(request: Request):
-    _city, people, crof_, cr2b, loc_ = _play()
     b = await request.json()
+    return await anyio.to_thread.run_sync(_say_sync, b)
+
+
+def _say_sync(b: dict):
+    _city, people, crof_, cr2b, loc_ = _play()
     npc = b.get("npc")
     text = str(b.get("text", ""))
     if not npc:  # no addressee — speak aloud to whoever's in earshot (same path as /act freeform speech)
@@ -233,7 +248,9 @@ async def say(request: Request):
     if npc not in _here_settled(loc_, crof_):  # interaction surface: a transit walker isn't a talk partner
         return {"error": "он уже не рядом — разговор оборвался"}
     p = people[npc]
-    rel = p.state.relationships.setdefault(PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0})
+    rel_view = p.state.relationships.get(PLAYER) or {
+        "affinity": 0.0, "trust": 0.0, "fear": 0.0, "anchored": False,
+    }
     _S["dlg"] = npc  # conversation continues
     lv = _S.get("live")
     if lv:  # scene sees: stranger talks (line — in conversation-object)
@@ -243,11 +260,14 @@ async def say(request: Request):
         zplace = lv["world"].bodies[PLAYER].place if PLAYER in lv["world"].bodies else None
         conv_note_say(lv, PLAYER, npc, text[:100], zplace)
     _gt_add(PB["talk_min"])
-    stashed = (_S.get("pending_offer") or {}).get(npc)
+    pending = _S.setdefault("pending_offer", {})
+    stashed = pending.get(npc)
     if stashed is None:  # not stashed by talk() in this session (e.g. say() called directly) —
         from aidnd.server.play.engine.quests.offer import emergent_offer  # look up the real offer
 
         stashed = emergent_offer(npc)
+        if stashed:
+            pending[npc] = stashed
     offer_pitch = (stashed or {}).get("pitch") or None
     active_pitch = None  # a quest he's ALREADY accepted (status 'active') — keep it in his mind
     for _ct in _store().contracts(_wid(), "active"):
@@ -266,11 +286,34 @@ async def say(request: Request):
 
             _mark_seen(rv["bid"], prov="told", text=rv["text"])
     price_line = _price_line(p, cr2b, loc_)
-    line = _voice(p, rel, "reply", text, offer_pitch=offer_pitch, active_pitch=active_pitch,
+    line = _voice(p, rel_view, "reply", text, offer_pitch=offer_pitch, active_pitch=active_pitch,
                   geo_line=geo_line, price_line=price_line)
+    rel = p.state.relationships.setdefault(
+        PLAYER, {"affinity": 0.0, "trust": 0.0, "fear": 0.0, "anchored": False}
+    )
     tone = _S.get("last_tone", "neutral")  # tone of player's words — from NPC's own lips
+    angry_at_pc = (
+        p.state.emotion.get("anger", 0.0) >= 0.20
+        and p.state.emotion_target.get("anger") == PLAYER
+    )
+    scared_of_pc = rel.get("fear", 0.0) >= 0.15 or (
+        p.state.emotion.get("fear", 0.0) >= 0.25
+        and p.state.emotion_target.get("fear") == PLAYER
+    )
     if tone == "friendly":
-        rel["affinity"] = min(1.0, rel["affinity"] + PB["tone_friendly_aff"])
+        if angry_at_pc or scared_of_pc:
+            # Friendly chatter cannot spam a threatened/angry NPC into liking you; a real apology
+            # gently cools anger/fear first.
+            if _APOLOGY_RE.search(text):
+                p.state.emotion["anger"] = max(0.0, p.state.emotion.get("anger", 0.0) - 0.12)
+                rel["fear"] = max(0.0, float(rel.get("fear", 0.0)) - 0.05)
+                if rel["affinity"] < -0.05:
+                    rel["affinity"] = min(-0.05, rel["affinity"] + PB["tone_friendly_aff"] * 0.5)
+        else:
+            rel["affinity"] = min(1.0, rel["affinity"] + PB["tone_friendly_aff"])
+    elif tone == "neutral" and (angry_at_pc or scared_of_pc) and _APOLOGY_RE.search(text):
+        p.state.emotion["anger"] = max(0.0, p.state.emotion.get("anger", 0.0) - 0.10)
+        rel["fear"] = max(0.0, float(rel.get("fear", 0.0)) - 0.05)
     elif tone == "rude":
         rel["affinity"] = max(-1.0, rel["affinity"] - PB["tone_rude_aff"])
         p.state.emotion["anger"] = min(1.0, p.state.emotion.get("anger", 0) + 0.2)
@@ -333,8 +376,8 @@ async def npc_card(request: Request):
     if npc not in people:
         return {"error": "нет такого"}
     p = people[npc]
-    acquainted = npc in _met()  # BEFORE rel() — rel() setdefaults the entry and would always flip this true
-    rel = _pc().rel(npc)
+    acquainted = npc in _met()
+    rel = _pc().relationships.get(npc) or {"affinity": 0.0, "trust": 0.0, "fear": 0.0}
     history = [m.text for m in _pc().memory.items if npc in (m.about or [])][-6:][::-1]
     return {
         "name": p.name,

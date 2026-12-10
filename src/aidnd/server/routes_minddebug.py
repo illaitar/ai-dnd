@@ -177,18 +177,16 @@ def minddebug_schema(_: Owner) -> dict:
 
 @router.post("/api/minddebug/decide")
 async def minddebug_decide(_: Owner, request: Request):
+    import anyio
+
     try:
-        return _decide(await request.json())
+        body = await request.json()
+        return await anyio.to_thread.run_sync(_decide, body)
     except Exception as exc:                              # debug workbench: return error, not 500
         return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=400)
 
 
-@router.post("/api/minddebug/scene_from_text")
-async def minddebug_scene_from_text(_: Owner, request: Request):
-    b = await request.json()
-    text = str(b.get("text", "")).strip()
-    if not text:
-        return _err("пусто")
+def _scene_from_text_sync(text: str):
     mgr = _model()
     if not mgr.available():
         return _err("LLM недоступен — опиши сцену сущностями вручную")
@@ -199,6 +197,17 @@ async def minddebug_scene_from_text(_: Owner, request: Request):
     if not data:
         return _err("не разобрал текст")
     return {"self": data.get("self") or {}, "scene": data.get("scene") or {}}
+
+
+@router.post("/api/minddebug/scene_from_text")
+async def minddebug_scene_from_text(_: Owner, request: Request):
+    import anyio
+
+    b = await request.json()
+    text = str(b.get("text", "")).strip()
+    if not text:
+        return _err("пусто")
+    return await anyio.to_thread.run_sync(_scene_from_text_sync, text)
 
 
 def _err(msg: str):

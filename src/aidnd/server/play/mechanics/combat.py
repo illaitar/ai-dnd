@@ -513,6 +513,9 @@ def _combat_wrapup(enc, cb) -> dict:
             st["cleared"].add(cb["droom"])            # dungeon room cleared (boss — too)
             for pid in (st.pop("fall_pending", {}) or {}).get(cb["droom"], []):
                 _store().flag_set(_wid(), f"dead|{pid}")  # city dweller-brigand fell FOR REAL
+                _contract_on_death(pid)
+                (_S.get("crof") or {}).pop(pid, None)
+                (_S.get("people") or {}).pop(pid, None)
         if "lair" not in cb:                          # regular room combat — its own outcome
             return _droom_wrapup(enc, cb)
     l = cb["lair"] if isinstance(cb, dict) and "lair" in cb else cb
@@ -533,7 +536,8 @@ def _combat_wrapup(enc, cb) -> dict:
             it = _pool_draw(f"trophy|{l['id']}", tier="rare", holder="pc")  # rare+ trophy from the pool
             if it:
                 out["narr"].append(f"Среди костей — «{it['name']}»{_rar_tag(it)}.")
-                _pool_add_new(it)  # add to the world pool (spec §5)
+                if it.get("rarity") != "unique":
+                    _pool_add_new(it)  # add to the world pool (spec §5; uniques never re-enter)
         _merchant_restock(f"clearstock|{l['id']}")  # the clear-out revived the market — new goods
         ct = next(
             (
@@ -665,20 +669,37 @@ def _npc_delves() -> list:
     # priority — to fighter roles (data), within group order is random; party 2-3
     brave.sort(key=lambda pp: (0 if pp[1].role in PB["fighter_roles"] else 1, rng.random()))
     duo = brave[: rng.randint(2, 3)]
-    job = jobs[0]
-    l = next(x for x in _lairs() if x["id"] == job["lair"])
+    lair_by_id = {x["id"]: x for x in _lairs()}
+    job = next((j for j in jobs if j.get("lair") in lair_by_id), None)
+    if not job:
+        return []
+    l = lair_by_id[job["lair"]]
     party = [_combatant_from_npc(pid, p) for pid, p in duo]
     lseed = l["id"].split(":")[1]
     wv = dungeon.waves(l["cr"] + 0.01, l["env"], seed=lseed, n=PB["dungeon_waves"])
     obs = dungeon.obstacles(12, 9, l["env"], seed=lseed)
     r = resolve(party, wv[0], seed=f"npcdelve|{day}", obstacles=obs, waves=wv[1:])
+    fallen_ids = {u["id"] for u in r.get("fallen") or []}
+    for fpid in fallen_ids:
+        _store().flag_set(_wid(), f"dead|{fpid}")
+        _contract_on_death(fpid)
+        (_S.get("crof") or {}).pop(fpid, None)
+        (_S.get("people") or {}).pop(fpid, None)
+    survivors = [(pid, p) for pid, p in duo if pid not in fallen_ids]
     names = " и ".join(p.name for _pid, p in duo)
     if r["status"] == "won":
         _store().flag_set(_wid(), f"cleared|{l['id']}")
         from aidnd.server.play.engine import deeds as _deeds
         _deeds.record("guild", "clear", obj=l["name"], place=l["name"])
-        for pid, p in duo:
-            _store().purse_add(_wid(), pid, max(1, job["reward"] // 2))
+        payout = min(int(job.get("reward") or 0), _store().purse_get(_wid(), "guild"))
+        if payout > 0 and survivors:
+            _store().purse_add(_wid(), "guild", -payout)
+            share = max(1, payout // len(survivors))
+        else:
+            share = 0
+        for pid, p in survivors:
+            if share:
+                _store().purse_add(_wid(), pid, share)
             p.state.memory.add(
                 f"мы с напарником зачистили {l['name']} по заказу гильдии",
                 _mt(),
@@ -687,7 +708,7 @@ def _npc_delves() -> list:
             )
             _npc_save(pid)
         return [f"{names} зачистили {l['name']} (заказ доски закрыт)"]
-    for pid, p in duo:
+    for pid, p in survivors:
         p.state.memory.add(f"нас потрепали в {l['name']} — еле ушли", _mt(), 0.7)
         _npc_save(pid)
     return [f"{names} вернулись из {l['name']} потрёпанными — логово стоит"]

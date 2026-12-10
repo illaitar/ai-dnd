@@ -238,6 +238,10 @@ def _make_contract(npc: str, status: str) -> dict | None:
         steps.append(st)
     if not steps:
         return None
+    try:
+        raw_reward = int(d.get("reward") or 5)
+    except (TypeError, ValueError):
+        raw_reward = 5
     first = steps[0]  # top-level = FIRST step (compatibility)
     data = {
         "giver": npc,
@@ -248,7 +252,7 @@ def _make_contract(npc: str, status: str) -> dict | None:
         "reward": (
             0
             if reward_item
-            else max(PB["contract_reward_min"], min(int(d.get("reward") or 5), purse))
+            else max(PB["contract_reward_min"], min(raw_reward, purse))
         ),
         "reward_item": (reward_item[0] if reward_item else None),
         "reward_name": (reward_item[1]["name"] if reward_item else None),
@@ -322,11 +326,27 @@ def _ct_advance(ct: dict, step_narr: str) -> str:
 def _contract_complete(ct: dict) -> str:
     """Full payout of ANY completed contract: reward, trust, memory, log."""
     giver = ct["giver"]
-    p = _S["people"][giver]
+    p = (_S.get("people") or {}).get(giver)
+    if p is None:
+        data = {k: v for k, v in ct.items() if k not in ("id", "status")}
+        if ct.get("src") == "sift":
+            data["arc"] = {**(data.get("arc") or {}), "beat": "closed"}
+        _store().save_contract(_wid(), ct["id"], "done", data)
+        return f"Уговор исполнен, но заказчика ({ct.get('giver_name', 'его')}) уже нет в городе."
     _materialize_npc(giver, "pockets")  # so there's something to pay with
     if ct.get("reward_item"):  # reward with thing (poor)
-        _store().inv_move(_wid(), ct["reward_item"], "pc")
-        paid = f"{p.name} отдаёт обещанное — «{ct.get('reward_name')}»"
+        held = any(r["item_id"] == ct["reward_item"] for r in _store().inventory(_wid(), giver))
+        if held:
+            _store().inv_move(_wid(), ct["reward_item"], "pc")
+            paid = f"{p.name} отдаёт обещанное — «{ct.get('reward_name')}»"
+        else:
+            reward = min(ct.get("reward") or 5, _store().purse_get(_wid(), giver))
+            if reward > 0:
+                _store().purse_add(_wid(), giver, -reward)
+                coins = _store().purse_add(_wid(), "pc", reward)
+                paid = f"обещанной вещи у {p.name} уже нет — отдаёт {reward} зм (кошель: {coins})"
+            else:
+                paid = f"обещанной вещи у {p.name} уже нет, а кошель пуст"
     else:
         reward = min(ct["reward"], _store().purse_get(_wid(), giver))
         _store().purse_add(_wid(), giver, -reward)
@@ -364,13 +384,15 @@ def _contract_complete(ct: dict) -> str:
         from aidnd.server.play.engine.quests import bridge as _qb
 
         try:
-            _qb.quest_writeback(ct, _giver_world(ct), _model())
+            gw = _giver_world(ct)
+            if gw is not None and _qb.quest_writeback(ct, gw, _model()):
+                _npc_save(giver)
         except Exception:  # noqa: BLE001 — writeback must NEVER break the payout it follows
             pass
     return f"Уговор исполнен! {paid}."
 
 
-def _giver_world(ct: dict) -> tuple:
+def _giver_world(ct: dict) -> tuple | None:
     """Build the giver-relative (state, world) the bridge consumes: the giver's Body carries their
     REAL store loot (purse + inventory) so have/wealth predicates read true; each dead-disjunct target
     gets a Body reflecting its dead-flag; affinity reads state.relationships. Dormant in Inc 1 — only
@@ -380,7 +402,9 @@ def _giver_world(ct: dict) -> tuple:
     from aidnd.mind import World as _MWorld
 
     giver = ct["giver"]
-    p = _S["people"][giver]
+    p = (_S.get("people") or {}).get(giver)
+    if p is None:
+        return None
     _materialize_npc(giver, "pockets")
     loot = []
     coins = _store().purse_get(_wid(), giver)
@@ -413,7 +437,8 @@ def _sift_maybe_close() -> str | None:
     for ct in _store().contracts(_wid(), "active"):
         if ct.get("src") != "sift":
             continue
-        if _qb.done_any_met(ct, _giver_world(ct)):
+        gw = _giver_world(ct)
+        if gw is not None and _qb.done_any_met(ct, gw):
             return _contract_complete(ct)
     return None
 
@@ -426,16 +451,19 @@ def _contract_on_give(npc: str, it: dict) -> str | None:
     for ct in _store().contracts(_wid(), "active"):
         cur = _ct_cur(ct)
         kind = cur.get("kind", "bring")
+        want = cur.get("want") or ""
         if (
             kind == "bring"
             and ct["giver"] == npc
-            and (_tokens_ru(cur["want"]) & _tokens_ru(it["name"]))
+            and want
+            and (_tokens_ru(want) & _tokens_ru(it["name"]))
         ):
             return _ct_advance(ct, "Есть, добыто.")
         if (
             kind == "deliver"
             and cur.get("target") == npc
-            and (_tokens_ru(cur["want"]) & _tokens_ru(it["name"]))
+            and want
+            and (_tokens_ru(want) & _tokens_ru(it["name"]))
         ):
             tgt = _S["people"][npc]
             tgt.state.memory.add(
@@ -451,6 +479,10 @@ def _contract_on_give(npc: str, it: dict) -> str | None:
 
 def _contract_on_move(loc: int) -> str | None:
     """visit: reached location — current step complete."""
+    from aidnd.server.play.engine.quests import twist as _twist
+
+    node_of = (_S.get("crof") or {}).get
+    _twist.on_visit(loc, node_of)                       # emergent twist reveal on villain-node visit
     hit = _sift_maybe_close()  # sift closes predicate-driven, whatever route was taken
     if hit:
         return hit
@@ -458,10 +490,6 @@ def _contract_on_move(loc: int) -> str | None:
         cur = _ct_cur(ct)
         if cur.get("kind") == "visit" and cur.get("target") == loc:
             return _ct_advance(ct, "Место осмотрено.")
-    from aidnd.server.play.engine.quests import twist as _twist
-
-    node_of = (_S.get("crof") or {}).get
-    _twist.on_visit(loc, node_of)                       # emergent twist reveal on villain-node visit
     return None
 
 

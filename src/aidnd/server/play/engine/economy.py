@@ -233,6 +233,14 @@ def venue_buyouts() -> list:
         # else venue empty → money left city (M−, fair: buyout from heirs/city)
         p.work = bid
         p.role = role                                 # craft restored!
+        chains = _chains()
+        chains_dirty = False
+        for ch in chains:
+            if ch.get("venue") == bid and cand not in ch["producers"]:
+                ch["producers"].append(cand)
+                chains_dirty = True
+        if chains_dirty:
+            _store().flag_set(_wid(), "econ_chains", json.dumps(chains, ensure_ascii=False))
         aspirants.remove(cand)
         p.state.memory.add(f"выкупил долю в «{_binfo(bid)['name']}» — снова {role}!",
                            _mt(), 0.8)
@@ -316,15 +324,26 @@ def player_sell(bid: str | None, key: str, qty: int = 1) -> dict:
         return {"error": "скупщика нет — цепочка встала"}
     price = max(1, round(ch["price"]))
     want = int(price * 0.7) * qty                         # spread: sale cheaper than buy
-    paid = 0                                              # draw from buyer purses (illiquid)
-    i = 0
-    while paid < want and any(_store().purse_get(_wid(), s) > 0 for s in alive):
-        s = alive[i % len(alive)]
-        if _store().purse_get(_wid(), s) > 0:
-            _store().purse_add(_wid(), s, -1)
-            paid += 1
-        i += 1
-    _store().purse_add(_wid(), "pc", paid)                # coin leaves city to player (M−)
+    bals = {s: _store().purse_get(_wid(), s) for s in alive}
+    drawn = {s: 0 for s in alive}
+    paid = 0
+    while paid < want:
+        progressed = False
+        for s in alive:
+            if paid >= want:
+                break
+            if bals[s] > 0:
+                bals[s] -= 1
+                drawn[s] += 1
+                paid += 1
+                progressed = True
+        if not progressed:
+            break
+    for s, amt in drawn.items():
+        if amt > 0:
+            _store().purse_add(_wid(), s, -amt)
+    if paid > 0:
+        _store().purse_add(_wid(), "pc", paid)            # coin leaves city to player (M−)
     ch["stock"] += qty
     ch["price"] = max(1.0, ch["price"] * (0.97 ** qty))   # surplus → price falls
     _store().flag_set(_wid(), "econ_chains", json.dumps(chains, ensure_ascii=False))

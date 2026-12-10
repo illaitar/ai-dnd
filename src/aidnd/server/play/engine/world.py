@@ -6,6 +6,7 @@ mechanics/ layer (see docs/loop.md).
 from __future__ import annotations
 
 import random
+import re
 
 from fastapi import Request
 
@@ -529,7 +530,7 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
     for pid in here_all:
         p = people[pid]
         _materialize_npc(pid, "visible")  # present NPCs have real items on them
-        loot, imap = [], {}
+        loot, carrying, imap = [], [], {}
         coins_np = _store().purse_get(_wid(), pid)
         if coins_np > 0:
             loot.append(
@@ -539,13 +540,21 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
             (r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), pid)
         ]
         rows = [(i, it) for i, it in rows if it and it["kind"] != "key"]
+        for _iid, it in rows[:4]:
+            ikind = "weapon" if it.get("kind") == "weapon" else "good"
+            carrying.append(MItem(it["name"], min(1.0, (it.get("worth") or 1) / 40), kind=ikind))
         if rows:
             iid, it = max(rows, key=lambda x: x[1]["worth"])
             loot.append(MItem(it["name"], min(1.0, it["worth"] / 40)))
             imap[it["name"]] = iid
         npc_map[pid] = imap
         surf = _npc_surface(p)
+        marks = list(surf["marks"])
+        if p.role == "стражник" and "стража" not in marks:
+            marks.append("стража")
         cfg = p.state.config
+        p.state.at_home = (loc == p.home)
+        p.state.in_convo = False
         w.add(
             Body(
                 id=pid,
@@ -555,19 +564,27 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
                 power=_body_power(cfg),               # §3.5 skills.combat (was flat 1.0)
                 attention=_body_attention(cfg, p.state),  # §3.9 vigilance × activity (Inc6: asleep/absorbed drop it)
                 faction=_body_faction(cfg),           # §3.3 allegiances[0].group (was all "town")
+                carrying=carrying,
                 loot=loot,
                 race=surf["race"],
                 squalor=surf["squalor"],
-                marks=surf["marks"],
+                marks=marks,
             )
         )
         names[pid], roles[pid] = p.name, p.role
-    pc_loot, pc_map = [], {}
+    pc_loot, pc_carrying, pc_map = [], [], {}
     coins = _pc_coins()
     if coins > 0:
         pc_loot.append(MItem("кошель", min(1.0, 0.15 + coins / 40), kind="coin", amount=coins))
+    pc_rows = [
+        (r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), "pc")
+    ]
+    for _iid, it in pc_rows[:6]:
+        if it and it.get("kind") != "key":
+            ikind = "weapon" if it.get("kind") == "weapon" else "good"
+            pc_carrying.append(MItem(it["name"], min(1.0, (it.get("worth") or 1) / 40), kind=ikind))
     best = max(
-        ((r["item_id"], _store().get_item(r["item_id"])) for r in _store().inventory(_wid(), "pc")),
+        pc_rows,
         key=lambda x: (x[1] or {}).get("worth", 0),
         default=(None, None),
     )
@@ -582,6 +599,7 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
             charisma=0.45,
             appearance=min(0.8, 0.25 + coins / 60),
             attention=0.85,
+            carrying=pc_carrying,
             loot=pc_loot,
             race="человек",
             squalor=float(pc_row.get("squalor") or 0.0),
@@ -608,7 +626,7 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
             bits.append("хочешь: " + "; ".join(per["wants"][:2]))
         if per.get("stance"):
             bits.append("к чужакам — " + _STANCE.get(per["stance"], "нейтрально"))
-        if people[pid].work:
+        if pid in workers:
             bits.append("ты здесь НА РАБОТЕ — твой пост тут")
         if pid in known_by:  # acquaintance survives ticks and scene rebuilds
             bits.append(
@@ -656,23 +674,25 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
     # client only calls /api/play/live on live_pending) survive the rebuild; the same-loc gate
     # only gates whether NEW items get generated this rebuild. _live_tick pops the whole queue
     # atomically exactly once (line ~1151).
-    churn: list = list(prev.get("churn") or [])
-    if prev.get("loc") == loc and prev.get("who"):
+    same_loc = prev.get("loc") == loc
+    churn: list = list(prev.get("churn") or []) if same_loc else []
+    if same_loc and prev.get("who"):
         cs = _store().contracts(_wid(), "active") + _store().contracts(_wid(), "offered")
         givers = {c["giver"] for c in cs if c.get("giver")}
         targets = {c["target"] for c in cs if c.get("target")}
         churn.extend(_churn_items(prev["who"], frozenset(here), people, givers, targets))
-    prev_places = {pid: b.place for pid, b in (prev.get("world").bodies.items()
-                                               if prev.get("world") else {}.items())}
+    prev_places = ({pid: b.place for pid, b in prev["world"].bodies.items()}
+                   if (same_loc and prev.get("world")) else {})
     if zones:
         keep = set(zone_names.values()) | {ent}
         for pid in here_all:
             if prev_places.get(pid) in keep:
                 w.bodies[pid].place = prev_places[pid]          # person WHERE THEY SAT, they sit there
         zonemap = {pid: zone_ids.get(w.bodies[pid].place) for pid in here_all}
-    prev_convs = [c for c in (prev.get("convs") or [])
-                  if sum(1 for m in c["members"] if m in here_all or m == PLAYER) >= 2]
-    same_loc = prev.get("loc") == loc
+    prev_convs = ([c for c in (prev.get("convs") or [])
+                   if sum(1 for m in c["members"] if m in here_all or m == PLAYER) >= 2]
+                  if same_loc else [])
+    present_set = set(here_all) | {PLAYER}
     _S["live"] = {
         "world": w,
         "convs": prev_convs,
@@ -686,8 +706,10 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
         "churn": churn,          # Inc1: prepended to the feed by _live_tick, narrated by scene_digest
         "pc_map": pc_map,
         "npc_map": npc_map,
-        "last": {},
-        "hist": {},
+        "last": ({k: v for k, v in (prev.get("last") or {}).items() if k in present_set}
+                 if same_loc else {}),
+        "hist": ({k: v for k, v in (prev.get("hist") or {}).items() if k in present_set}
+                 if same_loc else {}),
         "names": names,
         "roles": roles,
         "personas": personas,
@@ -704,6 +726,11 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
         "rumors": list(((data or {}).get("rumors") or [])[:3]),
         "pdesc": (f"Город «{_city_name()}». " + ((data or {}).get("notable") or "")).strip(),
     }
+    if same_loc:
+        for _k in ("salient", "pc_said", "pc_spoke", "awaiting", "greeted",
+                   "haggle", "topics", "rumor_heat", "rot_cursor"):
+            if _k in prev:
+                _S["live"][_k] = prev[_k]
     import logging as _logging
 
     _slog = _logging.getLogger("aidnd.scene")
@@ -721,8 +748,13 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
                         (personas.get(pid) or "—")[:100])
 
 
+_GOSSIP_PREFIX_RE = re.compile(r"^(?:[^:]{1,40}\s+рассказал\(а\)\s+мне:\s*)+")
+_SEVERE_GOSSIP_RE = re.compile(r"(убил|зарезал|обокрал|ограбил|угрожал|душегуб)", re.IGNORECASE)
+
+
 def _gossip(actor_st, actor_name: str, target_st) -> None:
-    """NPC↔NPC talk carries vivid memory — gossip spreads, reputation emerges."""
+    """NPC↔NPC talk carries vivid memory — gossip spreads without telephone-prefix recursion,
+    dedupes on the core fact, and gently shifts listener caution on severe crimes."""
     juicy = [
         m
         for m in actor_st.memory.items
@@ -731,10 +763,20 @@ def _gossip(actor_st, actor_name: str, target_st) -> None:
     if not juicy:
         return
     m = juicy[-1]
-    tale = f"{actor_name} рассказал(а) мне: {m.text}"
-    if any(x.text == tale for x in target_st.memory.items[-30:]):
-        return  # heard this gossip already
+    core_txt = _GOSSIP_PREFIX_RE.sub("", m.text).strip()
+    if not core_txt:
+        return
+    # Deduplicate on core fact across listener's memory so the originator never gets their own rumor back
+    if any(_GOSSIP_PREFIX_RE.sub("", x.text).strip() == core_txt for x in target_st.memory.items[-60:]):
+        return
+    tale = f"{actor_name} рассказал(а) мне: {core_txt}"
     target_st.memory.add(tale, _mt(), max(0.25, m.importance - 0.15), kind="gossip", about=m.about)
+    if _SEVERE_GOSSIP_RE.search(core_txt):
+        for subj in (m.about or ()):
+            if subj and subj != target_st.config.id:
+                r = target_st.rel(subj)
+                r["fear"] = min(1.0, r.get("fear", 0.0) + 0.10)
+                r["affinity"] = max(-1.0, r.get("affinity", 0.0) - 0.08)
 
 
 # Salience by REASON, not by a numeric threshold: these impulse-labels mean the NPC has a
@@ -873,8 +915,10 @@ def _npc_trade_step(people, order, decisions, lv, feed) -> None:
             iid, it = good
             stb, sts = people[buyer].state, people[seller].state
             coins = store.purse_get(wid, buyer)
+            aff_sb = ((getattr(sts, "relationships", None) or {}).get(buyer) or {}).get("affinity", 0.0)
             cor = deal_corridor(it.get("worth", 1), sts.needs, sts.config.traits,
-                                stb.needs, stb.config.traits, PB["haggle_wants_chosen"])
+                                stb.needs, stb.config.traits, PB["haggle_wants_chosen"],
+                                affinity=aff_sb)
             if not cor or coins < cor[0]:
                 continue
             deal = open_deal(cor[0], cor[1], PB["haggle_patience"])
@@ -905,8 +949,10 @@ def _npc_trade_step(people, order, decisions, lv, feed) -> None:
                 continue
             iid, it = good
             sts = people[seller].state
+            aff_sb = ((getattr(sts, "relationships", None) or {}).get(buyer) or {}).get("affinity", 0.0)
             cor = deal_corridor(it.get("worth", 1), sts.needs, sts.config.traits,
-                                stb.needs, stb.config.traits, PB["haggle_wants"])
+                                stb.needs, stb.config.traits, PB["haggle_wants"],
+                                affinity=aff_sb)
             if not cor or coins < cor[0]:
                 continue
             deal = open_deal(cor[0], cor[1], PB["haggle_patience"])
@@ -964,6 +1010,7 @@ def _live_tick(people) -> tuple:
     # long-term goal get one here — inside the streamed /live turn, so entering never blocks.
     todo = [pid for pid in order if not (w.npc_minds[pid].agendas or [])]
     if todo:
+        import contextvars
         from concurrent.futures import ThreadPoolExecutor
 
         from aidnd import config
@@ -975,7 +1022,9 @@ def _live_tick(people) -> tuple:
                 st.agendas.append(ag)
 
         with ThreadPoolExecutor(max_workers=config.LIVE_CONCURRENCY) as ex:
-            list(ex.map(_plan_one, todo))
+            futs = [ex.submit(contextvars.copy_context().run, _plan_one, pid) for pid in todo]
+            for f in futs:
+                f.result()
     # SILENCE — also signal: hailed stranger, they didn't respond → this is world fact, NPC remembers
     awaiting = lv.get("awaiting") or []
     spoke = lv.pop("pc_spoke", False)  # consume every tick — short-circuit `and` used to leave it stale
@@ -1179,24 +1228,27 @@ def _live_tick(people) -> tuple:
 
     def think_one(pid):  # inside wave — parallel; waves see previous claims
         st = w.npc_minds[pid]
+        st.in_convo = conv_of(lv, pid) is not None
+        if pid in w.bodies:
+            w.bodies[pid].attention = _body_attention(st.config, st)
         _decay_needs(st)
         _decay_emotion(st)
         advance_agendas(st, w)  # long-term goals advance
-        # FRAGILITY FIX: ThreadPoolExecutor.map re-raises the FIRST worker exception on
-        # iteration — one actor's transient LLM hiccup must not abort the WHOLE wave (and thus
-        # the player's whole turn, 502/503). Retry once; on a second failure the actor simply
-        # idles this tick (None decision, skipped below) — no fabricated action/narration.
-        for _attempt in range(2):
-            try:
-                return pid, decide_hybrid(st, w, mind_perceive(st, w), mgr, ctx)
-            except (LLMBadOutput, LLMUnavailable) as exc:
-                if _attempt == 1:
-                    import logging as _lg
-                    _lg.getLogger("aidnd").warning(
-                        "npc думает мимо такта — не думает вовсе (%s): %s: %s",
-                        pid, type(exc).__name__, exc,
-                    )
-                    return pid, None
+        st._heard_from = PLAYER if pid in pc_heard else None
+        try:
+            for _attempt in range(2):
+                try:
+                    return pid, decide_hybrid(st, w, mind_perceive(st, w), mgr, ctx)
+                except (LLMBadOutput, LLMUnavailable) as exc:
+                    if _attempt == 1:
+                        import logging as _lg
+                        _lg.getLogger("aidnd").warning(
+                            "npc думает мимо такта — не думает вовсе (%s): %s: %s",
+                            pid, type(exc).__name__, exc,
+                        )
+                        return pid, None
+        finally:
+            st._heard_from = None
         return pid, None  # unreachable, keeps linters happy
 
     def _claim(pid, d) -> str:
@@ -1217,6 +1269,7 @@ def _live_tick(people) -> tuple:
         what = "; ".join(bits) or str(d.get("does") or "")[:60]
         return f"{lv['names'].get(pid, pid)} — {what}" if what else ""
 
+    import contextvars
     from concurrent.futures import ThreadPoolExecutor
 
     from aidnd import config
@@ -1232,7 +1285,8 @@ def _live_tick(people) -> tuple:
                 continue
             ctx["now"] = [c for pid_ in decisions
                           if decisions[pid_] is not None and (c := _claim(pid_, decisions[pid_]))]
-            decisions.update(ex.map(think_one, wave))
+            futs = [ex.submit(contextvars.copy_context().run, think_one, pid) for pid in wave]
+            decisions.update(f.result() for f in futs)
     ctx.pop("now", None)
 
     # Fix B — the ≤1-greeter lock fires on the ACTUAL greeting, NOT on selection. Only a drawn NPC
@@ -1440,8 +1494,11 @@ def _live_tick(people) -> tuple:
                     plz = zn_by_place.get(pl_place)
                     if plz is None and _S.get("inside"):
                         plz = room_center(zones_l)  # just inside the door — hall audible from its edge
+                    elif plz is None and zones_l and not _S.get("inside"):
+                        plz = {"id": "__outside__"}  # outside a zoned interior — don't hear inside verbatim
                     ev = _S.get("eaves") or {}
                     boost = 1 if (ev.get("place") == sp_place
+                                  and ev.get("loc") in (None, lv.get("loc"))
                                   and lv["clock"] <= ev.get("until", -1)) else 0
                     tier, disp, mw = _overheard(
                         txt, plz or {"id": pl_place},

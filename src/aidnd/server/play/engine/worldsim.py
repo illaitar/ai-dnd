@@ -23,10 +23,26 @@ clear_commit(pid) -> None : Remove commitment override, freeing routine.
 from __future__ import annotations
 
 import random
+import zlib
 from collections import Counter
 
 from aidnd import society
-from aidnd.server.play.engine.core import _S, PB, _gt, _phase, _store, _wid
+from aidnd.server.play.engine.core import _S, PB, _gt, _npc_save, _phase, _store, _wid
+
+_PHASE_END_MIN = {"night": 360, "morning": 660, "day": 1020, "evening": 1320}
+
+
+def _stable_idx(key: str, n: int) -> int:
+    return zlib.crc32(key.encode("utf-8")) % n
+
+
+def _promise_due_end(made_gt: int, due: str) -> int:
+    end_mod = _PHASE_END_MIN.get(due, 660)
+    day_base = (made_gt // 1440) * 1440
+    end_gt = day_base + end_mod
+    while end_gt <= made_gt + 60:
+        end_gt += 1440
+    return end_gt
 
 
 def _place_index(people, keynode: dict) -> dict:
@@ -60,13 +76,16 @@ _NONCRAFT = {"горожанин", "дитя", "старик"}            # no c
 
 
 def _building_cap(bid) -> int:
-    """Building capacity = Σ cap of social zones (places "where you can be with people"); cached by bid."""
-    if bid not in _BCAP:
+    """Building capacity = Σ cap of social zones (places "where you can be with people"); cached by (wid, bid)."""
+    from aidnd.server.play.engine.session.state import _wid
+
+    key = (_wid(), bid)
+    if key not in _BCAP:
         from aidnd.server.play.engine.zones import building_zones
         _zd, zs = building_zones(bid)
         cap = sum(int(z.get("cap", 0)) for z in zs if z.get("kind") not in _NOT_SOCIAL)
-        _BCAP[bid] = max(6, cap) if zs else 14        # reasonable default without zones
-    return _BCAP[bid]
+        _BCAP[key] = max(6, cap) if zs else 14        # reasonable default without zones
+    return _BCAP[key]
 
 
 def _sqd(xy: dict, a, b) -> float:
@@ -98,7 +117,7 @@ def _candidates(p, place_idx: dict, keynode: dict, kps: list, rng,
             if kind == "tavern" and xy and home in xy:   # local pub — nearest first, then overflow out
                 ordered = sorted(nodes, key=lambda n: _sqd(xy, home, n))
             else:                                        # temple/market: hashed "own" first, then
-                first = nodes[hash((p.state.config.id, kind)) % len(nodes)]  # the rest, stable order —
+                first = nodes[_stable_idx(f"{p.state.config.id}|{kind}", len(nodes))]  # stable across runs
                 ordered = [first] + sorted(n for n in nodes if n != first)   # so overflow can reach them
             node = ordered[0]
             if load is not None and n2b is not None:     # capacity: walk to the next non-full venue
@@ -115,7 +134,7 @@ def _candidates(p, place_idx: dict, keynode: dict, kps: list, rng,
         if kps and _gate_ok(kind, p):
             out.append(
                 society.Candidate(
-                    kind, kps[hash((p.state.config.id, kind, _gt() // 1440)) % len(kps)]
+                    kind, kps[_stable_idx(f"{p.state.config.id}|{kind}|{_gt() // 1440}", len(kps))]
                 )
             )
     return out
@@ -268,7 +287,7 @@ def routine_step(people: dict, crof: dict) -> None:
         if due == phase:
             appts.setdefault(d["actor"], node)
             appts.setdefault(d["obj"], node)
-        elif gt > d["data"].get("made_gt", gt) + 300 and due != phase:
+        elif gt >= _promise_due_end(int(d["data"].get("made_gt", gt)), str(due or "morning")):
             both = crof.get(d["actor"]) == node and crof.get(d["obj"]) == node
             _deeds.promise_resolve(d, both)
             actor_p, obj_p = people.get(d["actor"]), people.get(d["obj"])
@@ -285,6 +304,8 @@ def routine_step(people: dict, crof: dict) -> None:
                                            about=[d["actor"]])
                     obj_p.state.rel(d["actor"])["trust"] = max(
                         -1.0, obj_p.state.rel(d["actor"]).get("trust", 0) - 0.25)
+                _npc_save(d["actor"])
+                _npc_save(d["obj"])
     n2b = _S.get("cr2b") or {}
     kind_of: dict = _S.setdefault("crof_kind", {})    # pid → activity kind (for GIF/observability)
     load: dict = Counter(crof.values())               # durable: every resident (incl. pinned/scene)
@@ -305,7 +326,9 @@ def routine_step(people: dict, crof: dict) -> None:
                                                         # self-evicts every slot — revolving door)
         mins = max(0, gt - last.get(pid, gt - 360))  # time since last step (start: ~phase)
         here = node2kind.get(origin)  # where stood → what sated
-        if here is None and origin == p.home:
+        if here is None and p.work and origin == keynode.get(p.work):
+            here = "work"
+        elif here is None and origin == p.home:
             here = "home"
         rng = random.Random(f"rout|{pid}|{phase}|{gt // 30}")
         # needs advance ALWAYS (even under commitment — else follow won't yield to crit-need)
@@ -357,6 +380,7 @@ def routine_step(people: dict, crof: dict) -> None:
             if row is not None:
                 _S.setdefault("transit", {})[pid] = row    # walker: crof stays at origin till arrive_gt
             else:
+                (_S.get("transit") or {}).pop(pid, None)   # clear any stale transit row before landing
                 crof[pid] = node                            # instant (commitment / short hop / no route)
             kind_of[pid] = akind
         dest = node if node is not None else origin   # wherever they END UP (same node for a stay —

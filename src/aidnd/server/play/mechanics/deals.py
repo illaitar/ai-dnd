@@ -206,6 +206,10 @@ def _deal_jobs() -> list:
         tname = people[tgt].name
         if r["status"] == "won":
             _store().flag_set(_wid(), f"dead|{tgt}")
+            (_S.get("crof") or {}).pop(tgt, None)
+            from aidnd.server.play.mechanics.combat import _contract_on_death
+
+            _contract_on_death(tgt)
             _deeds.record(ex, "murder", obj=tgt, place="глухой час", witnesses=[],
                           data={"hired_by": "pc", "stake": d["stake"]})
             _store().purse_add(_wid(), ex, d["stake"])
@@ -218,9 +222,19 @@ def _deal_jobs() -> list:
         else:
             _store().purse_add(_wid(), "pc", d["stake"])
             _store().save_contract(_wid(), cid, "failed", _clean(d))
-            people[ex].state.memory.add(
-                f"не смог: {tname} отбился(лась) — я едва ушёл", _mt(), 0.9, about=[tgt])
-            _npc_save(ex)
-            _pc_remember(f"{people[ex].name} не сдюжил — задаток вернулся", 0.6, about=[ex])
-            news.append(f"ночью у {tname} была драка — отбился(лась) от ночного гостя")
+            ex_fell = ex in (r.get("fallen") or [])
+            if ex_fell:
+                _store().flag_set(_wid(), f"dead|{ex}")
+                (_S.get("crof") or {}).pop(ex, None)
+                from aidnd.server.play.mechanics.combat import _contract_on_death
+
+                _contract_on_death(ex)
+                _pc_remember(f"{people[ex].name} погиб на деле — задаток вернулся", 0.6, about=[ex])
+                news.append(f"ночью у {tname} была драка — нападавший ({people[ex].name}) убит")
+            else:
+                people[ex].state.memory.add(
+                    f"не смог: {tname} отбился(лась) — я едва ушёл", _mt(), 0.9, about=[tgt])
+                _npc_save(ex)
+                _pc_remember(f"{people[ex].name} не сдюжил — задаток вернулся", 0.6, about=[ex])
+                news.append(f"ночью у {tname} была драка — отбился(лась) от ночного гостя")
     return news

@@ -165,6 +165,26 @@ def _npc_save(pid: str) -> None:
                 }
                 for m in st.memory.items[-200:]
             ],
+            "agendas": [
+                {
+                    "summary": ag.summary,
+                    "kind": ag.kind,
+                    "importance": ag.importance,
+                    "cursor": ag.cursor,
+                    "status": getattr(ag, "status", "active"),
+                    "milestones": [
+                        {
+                            "desc": m.desc,
+                            "kind": m.kind,
+                            "target": m.target,
+                            "meta": dict(m.meta or {}),
+                            "done": dict(m.done or {}),
+                        }
+                        for m in (ag.milestones or [])
+                    ],
+                }
+                for ag in (st.agendas or [])
+            ],
         },
     )
 

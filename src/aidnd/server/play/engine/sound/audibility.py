@@ -15,7 +15,7 @@ _TIERS = ("L1", "L2", "L3")
 
 def _dist(a: dict, b: dict) -> float | None:
     """Euclidean distance between zone centroids; None if either is unplaced."""
-    if a.get("id") == b.get("id"):
+    if a.get("id") is not None and a.get("id") == b.get("id"):
         return 0.0
     if "cx" not in a or "cx" not in b:
         return None

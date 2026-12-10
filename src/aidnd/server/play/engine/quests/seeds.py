@@ -71,13 +71,14 @@ def _resolve_done(done: dict, people: dict) -> dict | None:
 
 
 def _open_milestone(person):
-    """Current, delegatable milestone of the giver's first active agenda (or None)."""
-    for ag in person.state.agendas or []:
+    """Current, delegatable milestone of the giver's first active agenda (or None).
+    Returns (agenda, milestone, agenda_index) so evidence tag 'agenda:<pid>:<idx>' matches bridge._anchor_idx."""
+    for idx, ag in enumerate(person.state.agendas or []):
         if getattr(ag, "status", "active") != "active":
             continue
         m = ag.current() if hasattr(ag, "current") else None
         if m and (m.done or {}).get("type") in DELEGATABLE:
-            return ag, m, ag.cursor
+            return ag, m, idx
     return None, None, None
 
 

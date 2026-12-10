@@ -56,7 +56,7 @@ def _facts_ru(beat: str, f: dict) -> str:
                 f"его(её) просьба: {f.get('pitch', '')}")
     if beat == "accept":
         where = f", место: {f['where']}" if f.get("where") else ""
-        what = f.get("want") or f.get("target_name") or "поручение"
+        what = f.get("want") or f.get("what") or f.get("target_name") or "поручение"
         return (f"я согласился взяться за дело для {f.get('giver_name', 'заказчика')}: "
                 f"{what}{where}; награда: {f.get('reward', '?')}")
     if beat == "step":

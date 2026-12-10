@@ -46,10 +46,19 @@ def _resolve_deed_id(evidence_id: str) -> str:
     return evidence_id[5:] if evidence_id.startswith("deed:") else evidence_id
 
 
+def _lookup_deed(deeds: dict, evidence_id: str):
+    raw = _resolve_deed_id(evidence_id)
+    if raw in deeds:
+        return deeds[raw]
+    if isinstance(raw, str) and raw.isdigit():
+        return deeds.get(int(raw))
+    return None
+
+
 def score(seed: dict, ctx: dict) -> float:
     giver, villain = seed["giver"], seed["cast"]["villain"]
-    ev = [ctx["deeds"][did] for eid in seed.get("evidence", [])
-          if (did := _resolve_deed_id(eid)) in ctx["deeds"]]
+    ev = [d for eid in seed.get("evidence", [])
+          if (d := _lookup_deed(ctx["deeds"], eid)) is not None]
     r = rarity(ctx["recent"].get(seed["pattern"], 0))
     pk = peak(ctx["aff_edges"].get((giver, villain), 0.0), ev)
     px = ctx["prox"].get(giver, 0.2)

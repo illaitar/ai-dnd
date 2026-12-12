@@ -65,29 +65,37 @@ def test_icon_atlas_has_1200_plus_valid_svg_icons():
     assert svg is not None and svg.startswith("<svg") and "<path" in svg
 
 
-def test_six_class_trees_have_108_unique_skills_with_unique_valid_icons():
+def test_six_class_trees_have_204_unique_skills_with_unique_valid_icons():
     assert len(CLASSES) == 6
-    assert len(ALL_SKILLS) == 108
+    assert len(ALL_SKILLS) == 204
     icons = [s.icon for s in ALL_SKILLS]
     assert len(set(icons)) == len(icons), "every class skill must have its own unique icon"
     for s in ALL_SKILLS:
         assert get_icon(s.icon) is not None, f"missing icon {s.icon} for {s.id}"
         assert s.kind in ("active", "trigger", "rule")
         assert s.effect.get("op"), f"skill {s.id} has no real mechanical op"
+    for c in CLASSES:
+        nodes = [s for s in ALL_SKILLS if s.cls == c.id]
+        assert len(nodes) == 34
+        assert sum(1 for n in nodes if n.node_shape == "origin") == 1
+        assert sum(1 for n in nodes if n.node_shape == "hybrid") == 3
+        assert sum(1 for n in nodes if n.node_shape == "fork") == 6
+        assert sum(1 for n in nodes if n.node_shape == "keystone") == 6
     for a in ALL_ACHIEVEMENTS:
         assert get_icon(a.icon) is not None, f"missing icon {a.icon} for {a.id}"
 
 
 def test_infinite_skill_rank_scaling_and_insights(isolated_world):
-    # Level 1 hero starts with 2 D&D-paced skill picks
+    # Level 1 hero starts with 3 D&D-paced skill picks (origin + arm + first fork)
     p0 = load_prog()
-    assert p0["skill_points"] == 2
+    assert p0["skill_points"] == 3
+    assert "error" not in learn_skill("war_origin")
     res = learn_skill("war_wall_slam")
     assert "error" not in res
     assert res["rank"] == 1
     assert rank_pct(1) == 0
 
-    # Tier 2 requires its prerequisite
+    # Higher tier requires its prerequisite
     bad = learn_skill("war_execution")
     assert "error" in bad
     ok2 = learn_skill("war_cleave")
@@ -108,6 +116,21 @@ def test_infinite_skill_rank_scaling_and_insights(isolated_world):
     assert "ach_skill_rank_3" in p1["achievements"]
 
 
+def test_exclusive_choice_fork_blocks_alternative_path(isolated_world):
+    grant_xp(5000, "развилка")
+    for sid in ("war_origin", "war_riposte", "war_feint_cut", "war_blood_tempo", "war_duel_edge"):
+        assert "error" not in learn_skill(sid)
+    # Rival choice in the same exclusive fork group must now be strictly blocked
+    blocked = learn_skill("war_iron_parry")
+    assert "error" in blocked
+    assert "развилки" in blocked["error"]
+    v = prog_view()
+    war = next(c for c in v["classes"] if c["id"] == "warrior")
+    rival = next(n for n in war["nodes"] if n["id"] == "war_iron_parry")
+    assert rival["locked_by"] == "war_duel_edge"
+    assert len(war["exclusives"]) == 3
+
+
 def test_character_level_up_stats_and_max_hp(isolated_world):
     hp0 = _pc_max_hp()
     str0 = _pc_cap_eff().abilities["str"]
@@ -123,6 +146,7 @@ def test_character_level_up_stats_and_max_hp(isolated_world):
 
 
 def test_active_class_skill_executes_in_combat_and_gains_mastery(isolated_world):
+    assert "error" not in learn_skill("war_origin")
     assert "error" not in learn_skill("war_wall_slam")
     assert "error" not in learn_skill("war_cleave")
     pc_u = cb_mod._pc_combatant()
@@ -195,9 +219,9 @@ def test_progression_http_handlers(isolated_world):
     assert svg_resp.status_code == 200
     assert b"<svg" in svg_resp.body
 
-    learn_res = asyncio.run(prog_h.api_learn_skill(_FakeReq({"skill": "dip_silver_truce"})))
-    assert learn_res.get("learned") == "dip_silver_truce"
-    assert learn_res["prog"]["skill_points"] == 1
+    learn_res = asyncio.run(prog_h.api_learn_skill(_FakeReq({"skill": "dip_origin"})))
+    assert learn_res.get("learned") == "dip_origin"
+    assert learn_res["prog"]["skill_points"] == 2
 
 
 def test_passive_combat_and_world_rules_fire_and_gain_mastery_xp(isolated_world):
@@ -207,11 +231,14 @@ def test_passive_combat_and_world_rules_fire_and_gain_mastery_xp(isolated_world)
     from aidnd.server.play.mechanics import items as it_mod
     from aidnd.server.play.mechanics import party as party_mod
 
-    # Give enough points (level 9 -> 10 skill points) to verify all passive rules cleanly
-    grant_xp(8000, "мастерство")
-    for sid in ("war_riposte", "war_wall_slam", "rng_field_bandage", "rng_herbal_boost",
-                "dip_sharp_bargain", "dip_hire_discount", "mag_rune_bolt", "mag_spark_ward",
-                "mag_steady_candle"):
+    # Give enough points to unlock origins + multiple passive rules across 4 classes
+    grant_xp(18000, "мастерство")
+    for sid in (
+        "war_origin", "war_riposte", "war_wall_slam",
+        "rng_origin", "rng_field_bandage", "rng_herbal_boost",
+        "dip_origin", "dip_sharp_bargain", "dip_hire_discount",
+        "mag_origin", "mag_rune_bolt", "mag_spark_ward", "mag_steady_candle",
+    ):
         assert "error" not in learn_skill(sid)
 
     # 1. war_riposte triggers on melee miss + war_wall_slam slams foe into wall

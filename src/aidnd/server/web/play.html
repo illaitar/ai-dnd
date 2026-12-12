@@ -451,20 +451,20 @@
   .hbadge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;
     margin-left:4px;border-radius:99px;background:var(--gold);color:#14120c;font:700 10.5px var(--sans)}
   .hbadge.hidden{display:none}
-  .herowin{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(1060px,96vw);
-    height:min(88vh,820px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 72px rgba(0,0,0,.72)}
-  .herotop{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .herowin{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(1260px,97vw);
+    height:min(92vh,880px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 72px rgba(0,0,0,.72)}
+  .herotop{display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .herotop h3{margin:0;font:600 17px var(--serif);color:var(--gold);display:flex;align-items:center;gap:8px}
   .heroxp{flex:1;min-width:180px;max-width:300px}
   .heroxp .bar{height:8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);overflow:hidden;margin-top:3px}
   .heroxp .bar i{display:block;height:100%;background:linear-gradient(90deg,#8a6f34,#d9a441,#ffe6a8)}
   .heropoints{display:flex;gap:8px;font-size:12px;color:var(--dim)}
   .heropoints b{color:var(--gold)}
-  .herotabs{display:flex;gap:6px;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--panel2);flex-wrap:wrap}
-  .herotabs button{padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:transparent;
+  .herotabs{display:flex;gap:6px;padding:7px 18px;border-bottom:1px solid var(--line);background:var(--panel2);flex-wrap:wrap}
+  .herotabs button{padding:5px 13px;border-radius:8px;border:1px solid var(--line2);background:transparent;
     color:var(--dim);font:500 12.5px var(--sans);cursor:pointer}
   .herotabs button.on,.herotabs button:hover{border-color:var(--gold-dim);color:var(--gold);background:rgba(217,164,65,.1)}
-  .herobody{flex:1;overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
+  .herobody{flex:1;overflow:auto;padding:10px 16px 14px;display:flex;flex-direction:column;gap:8px}
   .statstrip{display:flex;gap:8px;flex-wrap:wrap}
   .statpill{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:9px;border:1px solid var(--line);
     background:var(--panel2);font-size:12px;color:var(--dim)}
@@ -476,10 +476,11 @@
     background:var(--panel2);color:var(--dim);font:500 12.5px var(--sans);cursor:pointer}
   .clspill img{width:18px;height:18px;opacity:.85}
   .clspill.on{border-color:var(--gold);color:var(--ink);background:rgba(217,164,65,.12)}
-  .treelayout{display:grid;grid-template-columns:1fr 315px;gap:14px;flex:1;min-height:460px}
+  .treelayout{display:grid;grid-template-columns:1fr 310px;gap:12px;flex:1;min-height:500px}
   .treegrid{position:relative;border:1px solid var(--line);border-radius:12px;
-    background:radial-gradient(ellipse at 50% 42%,rgba(34,40,56,.78) 0%,rgba(11,13,18,.94) 100%);
-    overflow:hidden;user-select:none;min-height:460px;cursor:grab}
+    background:radial-gradient(ellipse at 50% 48%,rgba(34,40,56,.82) 0%,rgba(10,12,17,.96) 100%);
+    overflow:hidden;user-select:none;min-height:500px;cursor:grab}
+  .tlabel{paint-order:stroke fill;stroke:#0b0f17;stroke-width:5.5px;stroke-linejoin:round;pointer-events:none}
   .treegrid.dragging{cursor:grabbing}
   .treesvg{width:100%;height:100%;display:block}
   .treezoom{position:absolute;right:10px;bottom:10px;z-index:4;display:flex;align-items:center;gap:4px;
@@ -488,14 +489,20 @@
     color:var(--ink);font:600 13px var(--sans);cursor:pointer;padding:0;line-height:1}
   .treezoom button:hover{border-color:var(--gold-dim);color:var(--gold)}
   .treezoom span{font-size:11px;color:var(--dim);min-width:36px;text-align:center}
-  .tedge{fill:none;stroke:#2f3646;stroke-width:1.7;transition:stroke .25s,stroke-width .25s}
-  .tedge.bridge{stroke-dasharray:4 4;opacity:.75}
-  .tedge.avail{stroke:#5db07a;stroke-width:2.1;stroke-dasharray:5 4;opacity:.92}
-  .tedge.learned{stroke:#d9a441;stroke-width:2.7;stroke-dasharray:none;filter:drop-shadow(0 0 4px rgba(217,164,65,.55))}
+  .tedge{fill:none;stroke:#2c3445;stroke-width:2.0;transition:stroke .2s,stroke-width .2s,opacity .2s}
+  .tedge.hybrid{stroke:#2d5a63;stroke-dasharray:5 4;opacity:.85}
+  .tedge.avail{stroke:#5db07a;stroke-width:2.8;stroke-dasharray:6 4;opacity:.95}
+  .tedge.learned{stroke:#d9a441;stroke-width:3.4;stroke-dasharray:none;filter:drop-shadow(0 0 5px rgba(217,164,65,.6))}
+  .tedge.path-hl{stroke:#ffe6a8!important;stroke-width:3.6!important;opacity:1!important;filter:drop-shadow(0 0 6px rgba(255,230,168,.75))}
+  .tfork{fill:none;stroke:#b84a45;stroke-width:1.8;stroke-dasharray:4 4;opacity:.85}
+  .treelegend{position:absolute;left:10px;top:10px;z-index:4;display:flex;gap:10px;flex-wrap:wrap;
+    padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:rgba(13,15,22,.84);
+    font-size:10.5px;color:var(--dim)}
   .tmed{cursor:pointer}
   .tmed .mring{transition:stroke .2s,fill .2s,filter .2s}
-  .tmed:hover .mring{stroke:#ffe6a8;filter:drop-shadow(0 0 6px rgba(217,164,65,.55))}
+  .tmed:hover .mring{stroke:#ffe6a8;filter:drop-shadow(0 0 8px rgba(217,164,65,.7))}
   .tmed.sel .mhalo{opacity:1}
+  .tmed.blocked{opacity:.34!important}
   .tmed.pop{animation:medPop .65s cubic-bezier(.2,1.4,.35,1)}
   @keyframes medPop{0%{transform:scale(.82)}45%{transform:scale(1.16)}100%{transform:scale(1)}}
   @keyframes flareOut{0%{r:26;opacity:.95;stroke-width:4}100%{r:48;opacity:0;stroke-width:.5}}
@@ -2368,12 +2375,12 @@ let TREE_Z=1.0, TREE_X=0, TREE_Y=0, _TDRAG=null;
 function resetTreeView(){TREE_Z=1.0;TREE_X=0;TREE_Y=0;applyTreeXform();}
 function zoomTree(f){TREE_Z=Math.max(0.7,Math.min(2.2,TREE_Z*f));applyTreeXform();}
 function applyTreeXform(){
-  const g=$('treevp');if(g)g.setAttribute('transform',`translate(${TREE_X.toFixed(1)},${TREE_Y.toFixed(1)}) scale(${TREE_Z.toFixed(3)})`);
+  const g=$('treevp');if(g)g.setAttribute('transform',`translate(${(630+TREE_X).toFixed(1)},${(500+TREE_Y).toFixed(1)}) scale(${TREE_Z.toFixed(3)}) translate(-630,-500)`);
   const zl=$('treezlvl');if(zl)zl.textContent=Math.round(TREE_Z*100)+'%';
 }
 function wireTreePanZoom(){
   const box=$('treebox');if(!box)return;
-  box.onwheel=e=>{e.preventDefault();zoomTree(e.deltaY<0?1.14:1/1.14);};
+  box.onwheel=e=>{e.preventDefault();zoomTree(e.deltaY<0?1.15:1/1.15);};
   box.onpointerdown=e=>{
     if(e.target.closest&&e.target.closest('.tmed,.treezoom'))return;
     _TDRAG={sx:e.clientX,sy:e.clientY,ox:TREE_X,oy:TREE_Y};
@@ -2383,13 +2390,30 @@ function wireTreePanZoom(){
   box.onpointermove=e=>{
     if(!_TDRAG)return;
     const r=box.getBoundingClientRect();
-    const k=660/Math.max(1,r.width);
+    const k=1260/Math.max(1,r.width);
     TREE_X=_TDRAG.ox+(e.clientX-_TDRAG.sx)*k;
     TREE_Y=_TDRAG.oy+(e.clientY-_TDRAG.sy)*k;
     applyTreeXform();
   };
   box.onpointerup=()=>{_TDRAG=null;box.classList.remove('dragging');};
   applyTreeXform();
+}
+function hlTreePath(nid){
+  const svg=$('treevp');if(!svg)return;
+  svg.querySelectorAll('.tedge.path-hl').forEach(e=>e.classList.remove('path-hl'));
+  if(!nid||!PROG)return;
+  const cls=PROG.classes.find(c=>c.id===HERO_CLS);if(!cls)return;
+  const byId={};cls.nodes.forEach(n=>byId[n.id]=n);
+  const visited=new Set(), stack=[nid];
+  while(stack.length){
+    const cur=stack.pop();if(visited.has(cur))continue;visited.add(cur);
+    const n=byId[cur];if(!n)continue;
+    (n.requires||[]).forEach(r=>{
+      const el=svg.querySelector(`.tedge[data-from="${r}"][data-to="${cur}"]`);
+      if(el)el.classList.add('path-hl');
+      stack.push(r);
+    });
+  }
 }
 const STAT_RU={str:'СИЛ',dex:'ЛОВ',con:'ТЕЛ',int:'ИНТ',wis:'МДР',cha:'ХАР'};
 const KIND_RU={active:'Активный приём',trigger:'Триггер',rule:'Правило'};
@@ -2459,59 +2483,107 @@ function renderHeroBody(){
         <img src="${iconUrl(c.icon,c.color)}" alt=""><span>${esc(c.name)}</span>
         <span style="font-size:11px;color:var(--faint)">${c.learned_count}/${c.nodes.length}</span></button>`
     ).join('')+'</div>';
-    // Interactive SVG constellation graph: 3 branches x 6 tiers fit cleanly in one viewport
-    const COL_X=[115, 330, 545], ROW_Y=[76, 174, 272, 370, 468, 566];
-    const posOf={};
-    cls.nodes.forEach(n=>{posOf[n.id]={x:COL_X[n.branch]||330, y:ROW_Y[(n.tier||1)-1]||76};});
+    // Elliptical 34-node branching constellation graph (origin + 3 arms + forks + hybrids + exclusive OR arcs)
     const byIdN={};cls.nodes.forEach(n=>byIdN[n.id]=n);
-    const headers=cls.branches.map((bn,bi)=>
-      `<text x="${COL_X[bi]}" y="28" text-anchor="middle" font-size="13.5" font-weight="600" font-family="var(--serif)" fill="#d9a441">${esc(bn)}</text>`
-      +`<line x1="${COL_X[bi]-56}" y1="36" x2="${COL_X[bi]+56}" y2="36" stroke="#2c3342" stroke-width="1"/>`
+    const ringGuides=[116,212,296,390,454].map(r=>
+      `<ellipse cx="630" cy="500" rx="${(r*1.24).toFixed(1)}" ry="${(r*0.90).toFixed(1)}" fill="none" stroke="#1e2433" stroke-width="1.1" stroke-dasharray="3 7" opacity=".7"/>`
     ).join('');
+    const armLabels=[
+      {x:630,  y:26,  txt:cls.branches[0]},
+      {x:1118, y:800, txt:cls.branches[1]},
+      {x:142,  y:800, txt:cls.branches[2]},
+    ].map(a=>{
+      const tw=Math.max(118,a.txt.length*11+28);
+      return `<rect x="${(a.x-tw/2).toFixed(1)}" y="${(a.y-15).toFixed(1)}" width="${tw}" height="24" rx="12" fill="rgba(13,16,24,.9)" stroke="${cls.color}" stroke-opacity=".55" stroke-width="1.2"/>`
+        +`<text x="${a.x}" y="${a.y+2}" text-anchor="middle" font-size="13.5" font-weight="700" font-family="var(--serif)" fill="${cls.color}" letter-spacing=".08em">${esc(a.txt.toUpperCase())}</text>`;
+    }).join('');
+    const starGlow=`<radialGradient id="cglow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="${cls.color}" stop-opacity=".18"/><stop offset="100%" stop-color="${cls.color}" stop-opacity="0"/></radialGradient>`
+      +`<ellipse cx="630" cy="500" rx="540" ry="400" fill="url(#cglow)"/>`;
     let edgesSvg='';
     cls.nodes.forEach(n=>{
-      const p2=posOf[n.id];
       (n.requires||[]).forEach(rid=>{
-        const p1=posOf[rid], rNode=byIdN[rid];
-        if(!p1||!p2)return;
-        const isBridge=rNode&&rNode.branch!==n.branch;
-        const ecls='tedge'+(isBridge?' bridge':'')
-          +(n.learned&&rNode&&rNode.learned?' learned':(n.can_learn&&rNode&&rNode.learned?' avail':''));
-        const mx=(p1.x+p2.x)/2, my=(p1.y+p2.y)/2;
-        const d=isBridge
-          ?`M ${p1.x} ${p1.y} C ${p1.x} ${my+14}, ${p2.x} ${my-14}, ${p2.x} ${p2.y}`
-          :`M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`;
-        edgesSvg+=`<path class="${ecls}" d="${d}"/>`;
+        const rNode=byIdN[rid];if(!rNode)return;
+        const isHyb=n.node_shape==='hybrid'||rNode.node_shape==='hybrid';
+        const ecls='tedge'+(isHyb?' hybrid':'')
+          +(n.learned&&rNode.learned?' learned':(n.can_learn&&rNode.learned?' avail':''));
+        const mx=(rNode.x+n.x)/2, my=(rNode.y+n.y)/2;
+        const cx=mx+(630-mx)*0.07, cy=my+(500-my)*0.07;
+        edgesSvg+=`<path class="${ecls}" data-from="${rid}" data-to="${n.id}" d="M ${rNode.x} ${rNode.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${n.x} ${n.y}"/>`;
       });
     });
-    let nodesSvg='';
+    let forksSvg='';
+    (cls.exclusives||[]).forEach(([idA,idB])=>{
+      const a=byIdN[idA], b=byIdN[idB];if(!a||!b)return;
+      const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+      forksSvg+=`<line class="tfork" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`
+        +`<rect x="${mx-19}" y="${my-10}" width="38" height="19" rx="9" fill="#2a1418" stroke="#c8534d" stroke-width="1.3"/>`
+        +`<text x="${mx}" y="${my+3.5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f5a59f">ИЛИ</text>`;
+    });
+    const polyPts=(sides,rad,rotDeg)=>{
+      const pts=[];for(let i=0;i<sides;i++){const a=(rotDeg+i*360/sides)*Math.PI/180;pts.push((rad*Math.cos(a)).toFixed(1)+','+(rad*Math.sin(a)).toFixed(1));}
+      return pts.join(' ');
+    };
+    const splitLbl=s=>{
+      if(s.length<=16)return [s];
+      const words=s.split(' ');
+      if(words.length<2)return [s.slice(0,15)+'…'];
+      let l1='', l2='';
+      for(const w of words){
+        if(!l1||(l1.length+1+w.length<=15&&!l2))l1=l1?(l1+' '+w):w;
+        else l2=l2?(l2+' '+w):w;
+      }
+      if(l2.length>17)l2=l2.slice(0,16)+'…';
+      return l2?[l1,l2]:[l1];
+    };
+    let nodesSvg='', labelsSvg='';
     cls.nodes.forEach(n=>{
-      const p=posOf[n.id], isApex=n.tier===6, rad=isApex?28:24;
-      const isSel=n.id===HERO_SEL, isPop=n.id===HERO_JUST;
-      const stroke=n.learned?'#d9a441':(n.can_learn?'#5db07a':'#343c4d');
-      const fill=n.learned?'#252014':(n.can_learn?'#15231c':'#171b24');
-      const icol=n.learned?'#ffe6a8':(n.can_learn?'#7ad49b':'#7e8799');
-      const op=n.learned||n.can_learn?1:.62;
-      const imgSz=isApex?30:26;
-      const halo=`<circle class="mhalo" cx="0" cy="0" r="${rad+6}" fill="none" stroke="#ffe6a8" stroke-width="1.8" stroke-dasharray="4 3" opacity="${isSel?0.95:0}"/>`;
-      const outerApex=isApex?`<circle cx="0" cy="0" r="${rad+3}" fill="none" stroke="${stroke}" stroke-width="1" opacity=".55"/>`:'';
+      const sh=n.node_shape||'circle';
+      const rad=sh==='origin'?32:(sh==='keystone'?27:(sh==='fork'||sh==='hybrid'?23:21));
+      const isSel=n.id===HERO_SEL, isPop=n.id===HERO_JUST, isBlk=!!n.locked_by;
+      const stroke=isBlk?'#6b2c2c':(n.learned?'#d9a441':(n.can_learn?'#5db07a':(sh==='hybrid'?'#3e8692':(sh==='fork'?'#b0564d':'#424d64'))));
+      const fill=isBlk?'#1a1214':(n.learned?'#292214':(n.can_learn?'#14241c':(sh==='hybrid'?'#132229':'#171c27')));
+      const icol=isBlk?'#6e4343':(n.learned?'#ffe6a8':(n.can_learn?'#84dfa6':(sh==='hybrid'?'#87d7e2':'#9aa4b8')));
+      const op=isBlk?0.45:(n.learned||n.can_learn?1:0.84);
+      const imgSz=sh==='origin'?34:(sh==='keystone'?29:24);
+      const sw=n.learned?3.0:(sh==='origin'||sh==='keystone'?2.4:2.0);
+      let bodyShape='';
+      if(sh==='hybrid'){
+        bodyShape=`<polygon class="mring" points="${polyPts(4,rad+3,-90)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      }else if(sh==='fork'){
+        bodyShape=`<polygon class="mring" points="${polyPts(6,rad+2,-90)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      }else if(sh==='keystone'){
+        bodyShape=`<polygon points="${polyPts(8,rad+5,-67.5)}" fill="none" stroke="${stroke}" stroke-width="1.3" opacity=".65"/>`
+          +`<circle class="mring" cx="0" cy="0" r="${rad}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      }else if(sh==='origin'){
+        bodyShape=`<polygon points="${polyPts(8,rad+6,-67.5)}" fill="none" stroke="${cls.color}" stroke-width="1.6" opacity=".75"/>`
+          +`<circle class="mring" cx="0" cy="0" r="${rad}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      }else{
+        bodyShape=`<circle class="mring" cx="0" cy="0" r="${rad}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      }
+      const halo=`<circle class="mhalo" cx="0" cy="0" r="${rad+8}" fill="none" stroke="#ffe6a8" stroke-width="2.2" stroke-dasharray="5 4" opacity="${isSel?0.95:0}"/>`;
       const flare=isPop?`<circle class="mflare" cx="0" cy="0" r="${rad}"/>`:'';
       const rkBadge=n.learned
-        ?`<rect x="${rad-11}" y="${-rad-4}" width="26" height="14" rx="7" fill="#d9a441" stroke="#14120c" stroke-width="1"/>`
-         +`<text x="${rad+2}" y="${-rad+6.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#14120c">р.${n.rank}</text>`:'';
-      const shortNm=n.name.length>20?(n.name.slice(0,19)+'…'):n.name;
-      nodesSvg+=`<g transform="translate(${p.x},${p.y})" opacity="${op}">`
-        +`<g class="tmed${isSel?' sel':''}${isPop?' pop':''}" onclick="HERO_SEL='${n.id}';renderHeroBody()">`
-        +`${halo}${outerApex}${flare}`
-        +`<circle class="mring" cx="0" cy="0" r="${rad}" fill="${fill}" stroke="${stroke}" stroke-width="${n.learned?2.6:1.9}"/>`
+        ?`<rect x="${rad-11}" y="${-rad-6}" width="29" height="16" rx="8" fill="#d9a441" stroke="#14120c" stroke-width="1.2"/>`
+         +`<text x="${rad+3.5}" y="${-rad+5.5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#14120c">р.${n.rank}</text>`
+        :(isBlk?`<line x1="${-rad+6}" y1="${-rad+6}" x2="${rad-6}" y2="${rad-6}" stroke="#b84a45" stroke-width="2.4" opacity=".8"/>`:'');
+      nodesSvg+=`<g transform="translate(${n.x},${n.y})" opacity="${op}">`
+        +`<g class="tmed${isSel?' sel':''}${isPop?' pop':''}${isBlk?' blocked':''}" onclick="HERO_SEL='${n.id}';renderHeroBody()" onmouseenter="hlTreePath('${n.id}')" onmouseleave="hlTreePath(HERO_SEL)">`
+        +`${halo}${flare}${bodyShape}`
         +`<image href="${iconUrl(n.icon,icol)}" x="${-imgSz/2}" y="${-imgSz/2}" width="${imgSz}" height="${imgSz}" style="pointer-events:none"/>`
         +`${rkBadge}`
-        +`<text x="0" y="${rad+14}" text-anchor="middle" font-size="11" font-weight="${n.learned?600:500}" fill="${n.learned?'#f2e5c4':(n.can_learn?'#d6ebe0':'#9ba2b2')}">${esc(shortNm)}</text>`
         +`</g></g>`;
+      const lines=splitLbl(n.name);
+      const lcol=isBlk?'#8a5959':(isSel?'#fff1c8':(n.learned?'#f5e7c4':(n.can_learn?'#dcf2e5':'#b4bdd0')));
+      const ly0=n.y+rad+15;
+      labelsSvg+=`<text class="tlabel" x="${n.x}" y="${ly0}" text-anchor="middle" font-size="12.5" font-weight="${isSel||n.learned||sh==='origin'||sh==='keystone'?600:500}" fill="${lcol}" opacity="${isBlk?0.55:1}">`
+        +lines.map((ln,idx)=>`<tspan x="${n.x}" dy="${idx?13.5:0}">${esc(ln)}</tspan>`).join('')
+        +`</text>`;
     });
     const svgTree=`<div class="treegrid" id="treebox">
-      <svg class="treesvg" viewBox="0 0 660 622" preserveAspectRatio="xMidYMid meet">
-        <g id="treevp">${headers}${edgesSvg}${nodesSvg}</g>
+      <div class="treelegend"><span>★ Исток</span><span style="color:#87d7e2">◆ Гибрид</span><span style="color:#f09a94">⬡ Развилка ИЛИ</span><span style="color:var(--gold)">✦ Вершина</span></div>
+      <svg class="treesvg" viewBox="0 0 1260 960" preserveAspectRatio="xMidYMid meet">
+        <defs>${starGlow}</defs>
+        <g id="treevp">${ringGuides}${edgesSvg}${forksSvg}${nodesSvg}${labelsSvg}${armLabels}</g>
       </svg>
       <div class="treezoom">
         <button type="button" onclick="zoomTree(1/1.2)" title="отдалить">−</button>
@@ -2522,6 +2594,16 @@ function renderHeroBody(){
     </div>`;
     const nd=cls.nodes.find(n=>n.id===HERO_SEL)||cls.nodes[0];
     const reqNames=(nd.requires||[]).map(rid=>{const r=cls.nodes.find(x=>x.id===rid);return r?r.name:rid;});
+    const branchLabel=nd.branch>=0?cls.branches[nd.branch]:(nd.node_shape==='origin'?'Исток класса':'Гибрид веток');
+    let forkWarn='';
+    if(nd.exclusive_group){
+      const rival=cls.nodes.find(x=>x.exclusive_group===nd.exclusive_group&&x.id!==nd.id);
+      if(rival){
+        forkWarn=nd.locked_by
+          ?`<div style="font-size:11.5px;color:#e68a84">✕ Заблокировано: ты уже выбрал альтернативу «${esc(rival.name)}».</div>`
+          :`<div style="font-size:11.5px;color:#e2a04f">⚡ Развилка ИЛИ: выбор закроет «${esc(rival.name)}».</div>`;
+      }
+    }
     const insHtml=(nd.insights&&nd.insights.length)
       ?`<div class="subcap" style="margin-top:4px">озарения (${nd.insights.length})</div>`+nd.insights.slice(-4).reverse().map(i=>`<div style="font-size:11.5px;color:var(--dim)">✦ [р.${i.rank}] ${esc(i.text)}</div>`).join('')
       :'';
@@ -2535,8 +2617,9 @@ function renderHeroBody(){
     const det=`<div class="treedetail">
       <div class="tdhead"><div class="tdicon"><img src="${iconUrl(nd.icon,nd.learned?'#d9a441':cls.color)}" alt=""></div>
         <div><div style="font:600 15px var(--serif);color:var(--ink)">${esc(nd.name)}</div>
-        <div style="font-size:11.5px;color:var(--dim)">${esc(cls.name)} · ${esc(cls.branches[nd.branch])} · тир ${nd.tier} · ${KIND_RU[nd.kind]||nd.kind}</div></div></div>
+        <div style="font-size:11.5px;color:var(--dim)">${esc(cls.name)} · ${esc(branchLabel)} · тир ${nd.tier} · ${KIND_RU[nd.kind]||nd.kind}</div></div></div>
       <div style="font:13px/1.55 var(--serif);color:var(--ink)">${esc(nd.desc)}</div>
+      ${forkWarn}
       ${nd.cost_mana?`<div style="font-size:11.5px;color:var(--gold)">Стоимость: ${nd.cost_mana} маны</div>`:''}
       ${nd.per_combat?`<div style="font-size:11.5px;color:var(--dim)">За бой: ${nd.per_combat} раз</div>`:''}
       ${reqNames.length?`<div style="font-size:11.5px;color:var(--faint)">Требует одно из: ${esc(reqNames.join(' / '))}</div>`:''}
@@ -2545,6 +2628,7 @@ function renderHeroBody(){
     body.innerHTML=statHtml+pills+`<div style="font-size:12px;color:var(--dim)">${esc(cls.desc)}</div>`
       +`<div class="treelayout">${svgTree}${det}</div>`;
     wireTreePanZoom();
+    hlTreePath(HERO_SEL);
     HERO_JUST=null;
     return;
   }

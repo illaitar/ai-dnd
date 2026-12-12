@@ -32,7 +32,7 @@ from .trees import ALL_SKILLS, CLASS_BY_ID, CLASSES, SKILL_BY_ID
 
 _PROG_FLAG = "prog|pc"
 _STATS = ("str", "dex", "con", "int", "wis", "cha")
-_START_SKILL_POINTS = 2  # D&D 5e-style start: choose class root + 1 signature skill
+_START_SKILL_POINTS = 3  # Origin + main arm + first fork choice right at level 1
 
 
 def _ctx(ctx: MechanicsContext | None = None, *, session=None, store=None, pb=None):
@@ -190,19 +190,36 @@ def effective_max_hp(
     return max(base_hp, hp)
 
 
+def _exclusive_conflict(prog: dict[str, Any], sd) -> str | None:
+    """Return the conflicting already-learned skill id in the same exclusive fork group, if any."""
+    eg = getattr(sd, "exclusive_group", None)
+    if not eg:
+        return None
+    for other_id in prog.get("skills") or {}:
+        if other_id == sd.id:
+            continue
+        other = SKILL_BY_ID.get(other_id)
+        if other and other.exclusive_group == eg:
+            return other_id
+    return None
+
+
 def can_learn(prog: dict[str, Any], sid: str) -> tuple[bool, str | None]:
     sd = SKILL_BY_ID.get(sid)
     if not sd:
         return False, "нет такого умения"
     if sid in prog.get("skills", {}):
         return False, "умение уже изучено"
+    conflict = _exclusive_conflict(prog, sd)
+    if conflict:
+        return False, f"выбран другой путь развилки: «{SKILL_BY_ID[conflict].name}»"
     if int(prog.get("skill_points", 0)) < 1:
         return False, "нет свободных очков умений — повышай уровень или открывай достижения"
     if sd.requires:
         learned = prog.get("skills") or {}
         if not any(req in learned for req in sd.requires):
             req_names = ", ".join(SKILL_BY_ID[r].name for r in sd.requires if r in SKILL_BY_ID)
-            return False, f"сначала изучи: {req_names}"
+            return False, f"сначала изучи одно из: {req_names}"
     return True, None
 
 
@@ -595,11 +612,15 @@ def prog_view(
 
     learned = prog.get("skills") or {}
     nodes_by_cls: dict[str, list[dict]] = {c.id: [] for c in CLASSES}
+    excl_groups: dict[str, dict[str, list[str]]] = {c.id: {} for c in CLASSES}
     for sd in ALL_SKILLS:
         entry = learned.get(sd.id)
         is_learned = entry is not None
         r = max(1, int(entry.get("rank", 1))) if is_learned else 0
+        conflict_id = _exclusive_conflict(prog, sd)
         can, reason = can_learn(prog, sd.id)
+        if sd.exclusive_group:
+            excl_groups[sd.cls].setdefault(sd.exclusive_group, []).append(sd.id)
         nodes_by_cls[sd.cls].append(
             {
                 "id": sd.id,
@@ -613,6 +634,12 @@ def prog_view(
                 "per_combat": sd.per_combat,
                 "desc": sd.desc,
                 "icon": sd.icon,
+                "x": sd.x,
+                "y": sd.y,
+                "node_shape": sd.node_shape,
+                "exclusive_group": sd.exclusive_group,
+                "locked_by": conflict_id,
+                "locked_by_name": SKILL_BY_ID[conflict_id].name if conflict_id else None,
                 "requires": list(sd.requires),
                 "learned": is_learned,
                 "can_learn": can,
@@ -707,6 +734,7 @@ def prog_view(
                 "desc": c.desc,
                 "learned_count": sum(1 for n in nodes_by_cls[c.id] if n["learned"]),
                 "nodes": nodes_by_cls[c.id],
+                "exclusives": [pair for pair in excl_groups[c.id].values() if len(pair) == 2],
             }
             for c in CLASSES
         ],

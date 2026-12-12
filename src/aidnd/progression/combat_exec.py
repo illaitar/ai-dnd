@@ -31,51 +31,49 @@ def apply_combat_start_rules(enc: Encounter, *, ctx: MechanicsContext | None = N
     enc._used_skills = {}
     enc._skill_triggers = []
     rules: dict = {}
-    if has_skill(prog, "war_riposte"):
-        rules["war_riposte"] = {"mult": rank_mult(skill_rank(prog, "war_riposte"))}
-    if has_skill(prog, "war_wall_slam"):
-        rules["war_wall_slam"] = {"mult": rank_mult(skill_rank(prog, "war_wall_slam"))}
-    if has_skill(prog, "war_feint_cut"):
-        rules["war_feint_cut"] = {"mult": rank_mult(skill_rank(prog, "war_feint_cut"))}
-    if has_skill(prog, "war_flank_order"):
-        rules["war_flank_order"] = {"mult": rank_mult(skill_rank(prog, "war_flank_order"))}
-    if has_skill(prog, "war_juggernaut"):
+    for sid, r, _eff in learned_effects(prog, "riposte"):
+        rules["war_riposte"] = {"mult": rank_mult(r), "sid": sid}
+    for sid, r, _eff in learned_effects(prog, "shove_slam"):
+        rules["war_wall_slam"] = {"mult": rank_mult(r), "sid": sid}
+    for sid, r, _eff in learned_effects(prog, "feint_damage"):
+        rules["war_feint_cut"] = {"mult": rank_mult(r), "sid": sid}
+    for sid, r, _eff in learned_effects(prog, "flank_damage"):
+        rules["war_flank_order"] = {"mult": rank_mult(r), "sid": sid}
+    if learned_effects(prog, "heavy_no_penalty"):
         rules["war_juggernaut"] = True
-    if has_skill(prog, "war_duel_master"):
+    if learned_effects(prog, "duel_mastery"):
         rules["war_duel_master"] = True
-    if has_skill(prog, "rog_coup_de_grace"):
+    if learned_effects(prog, "stagger_crit"):
         rules["rog_coup_de_grace"] = True
-    if has_skill(prog, "rog_slip_away"):
+    if learned_effects(prog, "easy_flee"):
         rules["rog_slip_away"] = True
-    if has_skill(prog, "rog_counter_dodge"):
+    if learned_effects(prog, "dodge_counter"):
         rules["rog_counter_dodge"] = True
-    if has_skill(prog, "rog_untouchable"):
+    if learned_effects(prog, "first_hit_miss"):
         rules["rog_untouchable_ready"] = True
-    if has_skill(prog, "rng_running_aim"):
+    if learned_effects(prog, "mobile_aim"):
         rules["rng_running_aim"] = True
-    if has_skill(prog, "rng_headshot"):
+    if learned_effects(prog, "aim_crit"):
         rules["rng_headshot"] = True
-    if has_skill(prog, "rng_deadeye"):
+    if learned_effects(prog, "point_blank_master"):
         rules["rng_deadeye"] = True
-    if has_skill(prog, "rng_beast_lore"):
-        r = skill_rank(prog, "rng_beast_lore")
-        rules["rng_beast_lore"] = {"hit": 2 + rank_bonus(r, 3), "dmg": round(2 * rank_mult(r))}
-    if has_skill(prog, "mag_elemental_surge"):
-        r = skill_rank(prog, "mag_elemental_surge")
-        rules["mag_elemental_surge"] = {"bonus": round(2 * rank_mult(r))}
-    if has_skill(prog, "dip_voice_of_peace"):
+    for sid, r, _eff in learned_effects(prog, "monster_slayer"):
+        rules["rng_beast_lore"] = {"hit": 2 + rank_bonus(r, 3), "dmg": round(2 * rank_mult(r)), "sid": sid}
+    for sid, r, eff in learned_effects(prog, "elem_boost"):
+        rules["mag_elemental_surge"] = {"bonus": round(int(eff.get("bonus", 2)) * rank_mult(r)), "sid": sid}
+    if learned_effects(prog, "parley_master"):
         rules["dip_voice_of_peace"] = True
-    if has_skill(prog, "dip_ransom_art"):
+    if learned_effects(prog, "bribe_double"):
         rules["dip_ransom_art"] = True
-    if has_skill(prog, "adv_grit_teeth"):
-        rules["adv_grit_teeth"] = {"dmg": round(3 * rank_mult(skill_rank(prog, "adv_grit_teeth")))}
-    if has_skill(prog, "adv_unbroken"):
+    for sid, r, eff in learned_effects(prog, "bloodied_fury"):
+        rules["adv_grit_teeth"] = {"dmg": round(int(eff.get("dmg_bonus", 3)) * rank_mult(r)), "sid": sid}
+    if learned_effects(prog, "ignore_stagger"):
         rules["adv_unbroken"] = True
-    if has_skill(prog, "adv_gamblers_crit"):
-        rules["adv_gamblers_crit"] = {"mult": rank_mult(skill_rank(prog, "adv_gamblers_crit"))}
-    if has_skill(prog, "adv_lucky_dodge"):
+    for sid, r, _eff in learned_effects(prog, "crit_boon"):
+        rules["adv_gamblers_crit"] = {"mult": rank_mult(r), "sid": sid}
+    if learned_effects(prog, "negate_crit"):
         rules["adv_lucky_dodge_ready"] = True
-    if has_skill(prog, "adv_chosen_by_fate"):
+    if learned_effects(prog, "reroll_nat1"):
         rules["adv_chosen_by_fate"] = True
     enc._pc_rules = rules
     enc._pc_flags = {

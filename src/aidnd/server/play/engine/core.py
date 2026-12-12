@@ -184,12 +184,15 @@ _COLORS = ["#c98a52", "#6f8f6a", "#8a6fae", "#a86a6a", "#5f8296", "#b0894a"]
 
 def _binfo(bid: str | None) -> dict:
     """Name/kind/label of place — from building FACTSHEET (enrichment generates name/atmosphere/type),
-    not from code. Fallback — sign from DB."""
+    not from code. Fallback — sign from DB, or capitalized building type instead of generic 'Здание'."""
     bd = _store().get_building(_wid(), bid) if bid else None
     data = (bd or {}).get("data") or {}
-    name = data.get("name") or (bd or {}).get("sign") or "Здание"
+    raw_type = str(data.get("type") or "").split(",")[0].strip()
+    fallback_name = (raw_type[0].upper() + raw_type[1:]) if raw_type else "Жилой дом"
+    raw_name = str(data.get("name") or (bd or {}).get("sign") or "").strip()
+    name = raw_name if (raw_name and raw_name.lower() != "здание") else fallback_name
     kind = data.get("atmosphere") or data.get("type") or "постройка"
-    label = (data.get("type") or "дом").split(",")[0].split()[0][:12]
+    label = (raw_type or "дом").split()[0][:12]
     return {"name": name, "kind": kind, "label": label}
 
 

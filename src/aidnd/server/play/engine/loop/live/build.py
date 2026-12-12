@@ -263,9 +263,10 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
     _prev_who = prev.get("who") or () if prev.get("loc") == loc else ()
     decay_scene_entrants(w.npc_minds, here, _prev_who, _now_gt)
 
-    same_loc = prev.get("loc") == loc
+    inside = _S.get("inside")
+    same_loc = prev.get("loc") == loc and prev.get("inside") == inside
     churn: list = list(prev.get("churn") or []) if same_loc else []
-    if same_loc and prev.get("who"):
+    if same_loc and prev.get("who") and (inside or not bid):
         cs = store.contracts(wid, "active") + store.contracts(wid, "offered")
         givers = {c["giver"] for c in cs if c.get("giver")}
         targets = {c["target"] for c in cs if c.get("target")}
@@ -282,12 +283,22 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
                    if sum(1 for m in c["members"] if m in here_all or m == PLAYER) >= 2]
                   if same_loc else [])
     present_set = set(here_all) | {PLAYER}
+    pdesc = (
+        (f"Город «{_city_name()}». " + ((data or {}).get("notable") or "")).strip()
+        if inside
+        else (
+            f"Город «{_city_name()}». Улица снаружи у входа в «{place}» — мостовая под открытым небом."
+            if bid
+            else f"Город «{_city_name()}». Улица и мостовая под открытым небом."
+        )
+    )
     _S["live"] = {
         "world": w,
         "convs": prev_convs,
         "clock": (prev.get("clock", 0) if same_loc else 0),
         "loc": loc,
         "bid": bid,
+        "inside": inside,
         "place": place,
         "ts": 0.0,
         "who": frozenset(here),
@@ -312,7 +323,7 @@ def _live_build(city, people, crof, cr2b, loc) -> None:
         "workers": workers,
         "descr": _scene_descriptors(people, here_all),
         "rumors": list(((data or {}).get("rumors") or [])[:3]),
-        "pdesc": (f"Город «{_city_name()}». " + ((data or {}).get("notable") or "")).strip(),
+        "pdesc": pdesc,
     }
     if same_loc:
         for _k in ("salient", "pc_said", "pc_spoke", "awaiting", "greeted",

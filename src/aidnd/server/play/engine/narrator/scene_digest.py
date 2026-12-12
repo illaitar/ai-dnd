@@ -49,7 +49,7 @@ def _event_lines(feed: list[dict]) -> list[str]:
     return out
 
 
-def scene_digest(feed: list[dict], place: str) -> str:
+def scene_digest(feed: list[dict], place: str, *, inside: bool = True) -> str:
     """Weave the tick feed into one observable third-person paragraph. '' if nothing to tell.
 
     May raise LLMUnavailable / LLMBadOutput — the caller (_world_tick) handles it (no fallback).
@@ -57,12 +57,21 @@ def scene_digest(feed: list[dict], place: str) -> str:
     lines = _event_lines(feed)
     if not lines:
         return ""
+    env_rule = (
+        "Обстановка: игрок внутри помещения."
+        if inside
+        else (
+            "Обстановка: игрок СНАРУЖИ НА УЛИЦЕ под открытым небом (мостовая, сырой воздух, фасады домов). "
+            "НЕ описывай интерьеры, каменный пол зала, столы, свечи, скамьи или уход «в глубину здания» — "
+            "все события происходят на улице."
+        )
+    )
     resp = _model().call(
         "narrator",
         [
             {"role": "system", "content": _SYS},
             {"role": "user",
-             "content": f"Место: {place}. Наблюдаемые события вокруг игрока за этот ход:\n"
+             "content": f"Место: {place}. {env_rule}\nНаблюдаемые события вокруг игрока за этот ход:\n"
                         + "\n".join(lines)},
         ],
         options={"temperature": 0.5},

@@ -617,6 +617,34 @@ def _live_tick(people) -> tuple:
     wmod = _w()
     lv, mgr = _S["live"], wmod._model()
     w = lv["world"]
+    # Standing OUTSIDE a building's closed door: indoor occupants behind walls do NOT play out
+    # their tabletop actions/dialogue onto the street. Only outdoor passersby and muffled hum!
+    if lv.get("bid") and not _S.get("inside"):
+        from aidnd.server.play.engine.core import _met, _scene_descriptors
+        from aidnd.server.play.engine.worldsim import _transit_node
+
+        feed = []
+        _gt_now = _gt()
+        tr_pids = [
+            pid for pid, row in (_S.get("transit") or {}).items()
+            if pid in people and _transit_node(row, _gt_now) == lv["loc"]
+        ]
+        if tr_pids:
+            tr_desc = _scene_descriptors(people, tr_pids)
+            met = _met()
+            for pid in tr_pids[:2]:
+                who = people[pid].name if pid in met else tr_desc.get(pid, wmod._display(pid, people))
+                feed.append({"k": "deed", "who": who, "pid": pid,
+                             "text": "проходит мимо по улице, не задерживаясь"})
+        indoor_n = sum(1 for pid in w.npc_minds if not w.bodies[pid].down())
+        if indoor_n >= 2:
+            feed.append({"k": "deed", "who": "",
+                         "text": "из-за закрытой двери доносится приглушённый гул голосов"})
+        lv["clock"] += 1
+        _gt_add(PB["live_tick_min"])
+        _pc_save()
+        return feed, []
+
     inz = lv.get("zone_places")
     order = [
         pid
@@ -701,13 +729,21 @@ def _live_tick(people) -> tuple:
 
     feed, address = _S["live"].pop("churn", []), []
     if not _S.get("inside"):
+        from aidnd.server.play.engine.core import _met, _scene_descriptors
         from aidnd.server.play.engine.worldsim import _transit_node
 
         _gt_now = _gt()
-        for pid, row in (_S.get("transit") or {}).items():
-            if pid in people and _transit_node(row, _gt_now) == lv["loc"]:
-                feed.append({"k": "deed", "who": wmod._display(pid, people), "pid": pid,
-                             "text": "проходит мимо, не задерживаясь"})
+        tr_pids = [
+            pid for pid, row in (_S.get("transit") or {}).items()
+            if pid in people and _transit_node(row, _gt_now) == lv["loc"]
+        ]
+        if tr_pids:
+            tr_desc = _scene_descriptors(people, tr_pids)
+            met = _met()
+            for pid in tr_pids[:2]:
+                who = people[pid].name if pid in met else tr_desc.get(pid, wmod._display(pid, people))
+                feed.append({"k": "deed", "who": who, "pid": pid,
+                             "text": "проходит мимо по улице, не задерживаясь"})
 
     topics = lv.setdefault("topics", [])
     pc = _pc()

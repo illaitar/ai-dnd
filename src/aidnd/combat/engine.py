@@ -57,7 +57,12 @@ class Encounter:
         self.acted: bool = False
         self._dodged_this_turn: bool = False
         self.parley_outcome: dict | None = None
+        self._pc_rules: dict = {}
+        self._skill_triggers: list[tuple[str, int]] = []
         self._log(f"Инициатива: {', '.join(self.units[i].name for i in self.order)}.")
+
+    def _note_skill(self, sid: str, xp: int = 10) -> None:
+        self._skill_triggers.append((sid, xp))
 
     def foes_cleared(self) -> bool:
         return not any(u.side == "foes" and not u.down() for u in self.units.values())
@@ -203,6 +208,7 @@ class Encounter:
         if self.dist(c, t) > c.range:
             return "не дотянуться"
         self.acted = True
+        rules = self._pc_rules or {}
         tags: list[str] = []
         aimed = c.status.pop("aimed", 0) > 0
         if aimed:
@@ -214,11 +220,28 @@ class Encounter:
         if flanked:
             hit_bonus += 2
             tags.append("фланг +2")
+        if c.id == "pc" and not t.sentient and "rng_beast_lore" in rules:
+            bl = rules["rng_beast_lore"]
+            hit_bonus += bl["hit"]
+            dmg_bonus += bl["dmg"]
+            tags.append("знаток тварей")
+            self._note_skill("rng_beast_lore", 10)
+        if c.id == "pc" and c.hp < c.max_hp * 0.5 and "adv_grit_teeth" in rules:
+            dmg_bonus += rules["adv_grit_teeth"]["dmg"]
+            tags.append("стиснув зубы")
+            self._note_skill("adv_grit_teeth", 10)
         staggered_t = t.status.get("staggered", 0) > 0
         crowded = c.range > 1 and any(u.side != c.side and not u.down() and self.dist(c, u) <= 1
                                       for u in self.units.values())
+        if crowded and c.id == "pc" and "rng_deadeye" in rules:
+            crowded = False
+            self._note_skill("rng_deadeye", 8)
+        self_stag = c.status.get("staggered", 0) > 0
+        if self_stag and c.id == "pc" and "adv_unbroken" in rules:
+            self_stag = False
+            self._note_skill("adv_unbroken", 8)
         adv = has_adv_status or staggered_t
-        dis = t.dodging or crowded or (c.status.get("staggered", 0) > 0)
+        dis = t.dodging or crowded or self_stag
         r1 = self.rng.randint(1, 20)
         if adv and not dis:
             roll = max(r1, self.rng.randint(1, 20))
@@ -228,37 +251,102 @@ class Encounter:
             tags.append("помеха")
         else:
             roll = r1
+        if roll == 1 and c.id == "pc" and "adv_chosen_by_fate" in rules:
+            roll = self.rng.randint(1, 20)
+            tags.append("судьба")
+            self._note_skill("adv_chosen_by_fate", 12)
+
+        # Reactive defenses when PC is targeted
+        if t.id == "pc" and rules.get("rog_untouchable_ready"):
+            rules["rog_untouchable_ready"] = False
+            self._note_skill("rog_untouchable", 14)
+            self._log(f"{c.name} {verb}: {t.name} неуловимо уходит от первого удара!")
+            return None
+        if t.id == "pc" and roll == 20 and rules.get("adv_lucky_dodge_ready"):
+            rules["adv_lucky_dodge_ready"] = False
+            self._note_skill("adv_lucky_dodge", 15)
+            self._log(f"{c.name} {verb}: крит сорвался — «Везение дурака» спасает {t.name}!")
+            return None
+
+        crit_min = 20
+        if c.id == "pc":
+            if staggered_t and "rog_coup_de_grace" in rules:
+                crit_min = min(crit_min, 18)
+                self._note_skill("rog_coup_de_grace", 10)
+            if aimed and "rng_headshot" in rules:
+                crit_min = min(crit_min, 18)
+                self._note_skill("rng_headshot", 10)
+            if "war_duel_master" in rules and sum(
+                1 for u in self.units.values() if u.side != c.side and not u.down() and self.dist(c, u) <= 1
+            ) <= 1:
+                crit_min = min(crit_min, 19)
+                self._note_skill("war_duel_master", 10)
+        is_crit = roll >= crit_min
         total = roll + c.to_hit + hit_bonus
         tag_s = f" [{', '.join(tags)}]" if tags else ""
-        if roll == 1 or (roll != 20 and total < t.ac):
+        if roll == 1 or (not is_crit and total < t.ac):
             self._log(f"{c.name} {verb}{tag_s}: промах ({total} против AC {t.ac} у {t.name}).")
+            if t.id == "pc" and not t.down():
+                if t.dodging and "rog_counter_dodge" in rules:
+                    t.status["advantage"] = 2
+                    self._note_skill("rog_counter_dodge", 10)
+                    self._log(f"«Укол в пустоту»: {t.name} ловит брешь и получает преимущество!")
+                if "war_riposte" in rules and self.dist(c, t) <= t.reach:
+                    rip = rules["war_riposte"]
+                    rdice = t.dmg_dice if "war_duel_master" in rules else "1d4"
+                    rdmg = max(1, round((roll_dice(rdice, self.rng) + max(t.str_mod, t.dex_mod)) * rip["mult"]))
+                    c.hp -= rdmg
+                    self._note_skill("war_riposte", 12)
+                    if c.hp <= 0:
+                        c.alive = False
+                        self._log(f"Рипост! {t.name} мгновенно отвечает {c.name} на {rdmg} урона и валит его!")
+                    else:
+                        self._log(f"Рипост! {t.name} наносит {c.name} {rdmg} ответного урона [{c.hp}/{c.max_hp}].")
             return None
         dmg = roll_dice(c.dmg_dice, self.rng) + c.dmg_bonus + dmg_bonus
+        if flanked and c.side == "party" and "war_flank_order" in rules:
+            fdmg = max(1, round(roll_dice("1d4", self.rng) * rules["war_flank_order"]["mult"]))
+            dmg += fdmg
+            tags.append(f"охват +{fdmg}")
+            tag_s = f" [{', '.join(tags)}]"
+            self._note_skill("war_flank_order", 10)
         if has_adv_status and (staggered_t or flanked):
             dmg += roll_dice("1d6", self.rng)
             tags.append("точный +1d6")
             tag_s = f" [{', '.join(tags)}]"
-        if roll == 20:
+        if is_crit:
             dmg += roll_dice(c.dmg_dice, self.rng)
+            if c.id == "pc" and "adv_gamblers_crit" in rules:
+                heal = max(1, round(3 * rules["adv_gamblers_crit"]["mult"]))
+                c.hp = min(c.max_hp, c.hp + heal)
+                self._note_skill("adv_gamblers_crit", 15)
+        if aimed and c.id == "pc" and "rng_headshot" in rules:
+            t.status["staggered"] = max(t.status.get("staggered", 0), 1)
         dmg = max(0, dmg)
-        if c.dmg_type in t.immune:
-            dmg = 0
-        elif c.dmg_type in t.resist:
-            dmg //= 2
+        ignore_res = c.id == "pc" and verb == "рубит сплеча" and "war_juggernaut" in rules
+        if not ignore_res:
+            if c.dmg_type in t.immune:
+                dmg = 0
+            elif c.dmg_type in t.resist:
+                dmg //= 2
         t.hp -= dmg
         elem_hits = []                                     # weapon elemental payload (on_hit)
+        elem_boost = rules.get("mag_elemental_surge", {}).get("bonus", 0) if c.id == "pc" else 0
         for el in c.on_hit:
-            n = el["amount"]
-            if el["type"] in t.immune:
-                n = 0
-            elif el["type"] in t.resist:
-                n //= 2
+            n = el["amount"] + elem_boost
+            if not elem_boost:
+                if el["type"] in t.immune:
+                    n = 0
+                elif el["type"] in t.resist:
+                    n //= 2
             if n > 0:
                 t.hp -= n
                 elem_hits.append(f"+{n} {el['ru']}")
+        if elem_hits and elem_boost:
+            self._note_skill("mag_elemental_surge", 10)
         if (dmg > 0 or elem_hits) and t.status.pop("asleep", 0):   # a landed hit wakes the sleeping
             self._log(f"{t.name} просыпается от удара.")
-        crit = " (крит!)" if roll == 20 else ""
+        crit = " (крит!)" if is_crit else ""
         etail = (" (" + ", ".join(elem_hits) + ")") if elem_hits else ""
         if t.hp <= 0:
             t.alive = False
@@ -268,11 +356,14 @@ class Encounter:
         return None
 
     def act_heavy(self, c: Combatant, target_id: str) -> str | None:
-        """Power strike: -2 to hit for +4 damage."""
-        return self.act_attack(c, target_id, hit_bonus=-2, dmg_bonus=4, verb="рубит сплеча")
+        """Power strike: -2 to hit for +4 damage (Juggernaut removes the -2 penalty)."""
+        pen = 0 if (c.id == "pc" and "war_juggernaut" in (self._pc_rules or {})) else -2
+        if pen == 0:
+            self._note_skill("war_juggernaut", 10)
+        return self.act_attack(c, target_id, hit_bonus=pen, dmg_bonus=4, verb="рубит сплеча")
 
     def act_shove(self, c: Combatant, target_id: str) -> str | None:
-        """Melee shove: contested STR/DEX -> push 1 cell back + stagger (disadvantage)."""
+        """Melee shove: contested STR/DEX -> push 1 (or 2 with Wall Slam) cells + stagger."""
         if self.acted:
             return "действие уже потрачено"
         t = self.units.get(target_id)
@@ -289,12 +380,34 @@ class Encounter:
         t.status["staggered"] = 1
         dx = 0 if t.x == c.x else (1 if t.x > c.x else -1)
         dy = 0 if t.y == c.y else (1 if t.y > c.y else -1)
-        nx, ny = t.x + dx, t.y + dy
-        pushed = ""
-        if (dx or dy) and 0 <= nx < self.w and 0 <= ny < self.h \
-                and (nx, ny) not in self.obstacles and not self._occupied(nx, ny, ignore=t.id):
-            t.x, t.y = nx, ny
-            pushed = " и отбрасывает на шаг назад"
+        slam = (self._pc_rules or {}).get("war_wall_slam") if c.id == "pc" else None
+        steps = 2 if slam else 1
+        moved_n = 0
+        slammed = False
+        for _ in range(steps):
+            nx, ny = t.x + dx, t.y + dy
+            if (dx or dy) and 0 <= nx < self.w and 0 <= ny < self.h \
+                    and (nx, ny) not in self.obstacles and not self._occupied(nx, ny, ignore=t.id):
+                t.x, t.y = nx, ny
+                moved_n += 1
+            else:
+                if slam and (dx or dy):
+                    slammed = True
+                break
+        pushed = f" и отбрасывает на {moved_n} ш." if moved_n else ""
+        if slammed and slam:
+            sdmg = max(1, round((roll_dice("1d6", self.rng) + max(0, c.str_mod)) * slam["mult"]))
+            t.hp -= sdmg
+            t.status["staggered"] = 2
+            self._note_skill("war_wall_slam", 12)
+            if t.hp <= 0:
+                t.alive = False
+                self._log(f"{c.name} вбивает {t.name} в преграду (таран: {sdmg} урона) — цель падает!")
+            else:
+                self._log(f"{c.name} вбивает {t.name} в преграду (таран: {sdmg} урона, ошеломлён) [{t.hp}/{t.max_hp}].")
+            return None
+        if slam and moved_n >= 2:
+            self._note_skill("war_wall_slam", 10)
         self._log(f"{c.name} сбивает {t.name} с ног{pushed} ({atk} против {dfn}) — цель ошеломлена.")
         return None
 
@@ -315,20 +428,36 @@ class Encounter:
             return None
         c.status["advantage"] = 2
         t.status["staggered"] = 1
+        fcut = (self._pc_rules or {}).get("war_feint_cut") if c.id == "pc" else None
+        if fcut:
+            cdmg = max(1, round(roll_dice("1d4", self.rng) * fcut["mult"]))
+            t.hp -= cdmg
+            t.status["staggered"] = 2
+            self._note_skill("war_feint_cut", 10)
+            if t.hp <= 0:
+                t.alive = False
+                self._log(f"{c.name} обманывает {t.name} росчерком ({cdmg} урона) — цель падает!")
+                return None
+            self._log(f"{c.name} обманывает {t.name} росчерком ({cdmg} урона, ошеломлён) [{t.hp}/{t.max_hp}].")
+            return None
         self._log(f"{c.name} обманывает {t.name} финтом ({atk} против {dfn}) — следующий удар с преимуществом.")
         return None
 
     def act_aim(self, c: Combatant) -> str | None:
-        """Steady aim (ranged only): spend all movement this turn for +3 to hit & +2 dmg on shot."""
+        """Steady aim (ranged only): spend movement for +3 to hit & +2 dmg (Running Aim lifts move lock)."""
         if c.range <= 1:
             return "прицеливаться можно только с дальнобойным оружием"
-        if self.moved > 0:
+        mobile = c.id == "pc" and "rng_running_aim" in (self._pc_rules or {})
+        if not mobile and self.moved > 0:
             return "ты уже двигался в этот ход — стой на месте, чтобы прицелиться"
         if c.status.get("aimed", 0) > 0:
             return "ты уже прицелился"
-        self.moved = c.speed
+        if mobile:
+            self._note_skill("rng_running_aim", 10)
+        else:
+            self.moved = c.speed
         c.status["aimed"] = 1
-        self._log(f"{c.name} замирает и берёт цель на мушку (+3 к попаданию, +2 к урону).")
+        self._log(f"{c.name} берёт цель на мушку (+3 к попаданию, +2 к урону).")
         return None
 
     def act_use_consumable(self, c: Combatant, item_name: str, effects: list[str] | None = None) -> str | None:
@@ -350,6 +479,7 @@ class Encounter:
         if not any(u.sentient for u in foes):
             return "с ними не договориться — звери и нежить не торгуются"
         self.acted = True
+        rules = (self._pc_rules or {}) if c.id == "pc" else {}
         party = [u for u in self.units.values() if u.side == c.side and not u.down()]
         hp_ratio = sum(u.hp for u in foes) / max(1, sum(u.max_hp for u in foes))
         dc = 14
@@ -357,12 +487,20 @@ class Encounter:
             dc -= 5
         elif hp_ratio < 0.65:
             dc -= 3
-        if len(foes) > len(party):
+        if len(foes) > len(party) and "dip_voice_of_peace" not in rules:
             dc += 2
+        if "dip_voice_of_peace" in rules:
+            dc -= 4
+            self._note_skill("dip_voice_of_peace", 12)
         if offer_gold > 0:
-            dc -= min(6, 1 + offer_gold // 5)
+            if "dip_ransom_art" in rules:
+                dc -= min(10, 2 + offer_gold // 3)
+                self._note_skill("dip_ransom_art", 12)
+            else:
+                dc -= min(6, 1 + offer_gold // 5)
         dc = max(5, dc)
-        roll = self.rng.randint(1, 20)
+        r1 = self.rng.randint(1, 20)
+        roll = max(r1, self.rng.randint(1, 20)) if "dip_voice_of_peace" in rules else r1
         total = roll + c.cha_mod
         bribe_s = f", предлагая {offer_gold} зм" if offer_gold > 0 else ""
         if roll == 20 or (roll != 1 and total >= dc):
@@ -389,8 +527,11 @@ class Encounter:
         if self.acted:
             return "действие уже потрачено"
         edge = min(c.x, c.y, self.w - 1 - c.x, self.h - 1 - c.y)
-        if edge > 0:
+        max_edge = 2 if (c.id == "pc" and "rog_slip_away" in (self._pc_rules or {})) else 0
+        if edge > max_edge:
             return "до края не добраться — сперва отойди"
+        if edge > 0:
+            self._note_skill("rog_slip_away", 10)
         self.acted, c.fled = True, True
         self._log(f"{c.name} покидает бой.")
         return None

@@ -67,27 +67,47 @@ def _apply_consumable(
     Effects are DERIVED from attributes by derive_effects — banded, code-owned; the LLM authors
     nothing. Legacy items (no attrs) yield no mods → no-op."""
     from aidnd.items import derive_effects
+    from aidnd.progression.scaling import rank_mult
+    from aidnd.progression.state import has_skill, load_prog, record_skill_use, skill_rank
 
-    sess, _st, cfg_pb, _w = _ctx(ctx, session=session, store=store, pb=pb)
+    sess, st, cfg_pb, _w = _ctx(ctx, session=session, store=store, pb=pb)
+    mctx = MechanicsContext(sess, st, cfg_pb)
+    prog = load_prog(ctx=mctx)
+    herb_bonus = (
+        round(3 * rank_mult(skill_rank(prog, "rng_herbal_boost")))
+        if has_skill(prog, "rng_herbal_boost")
+        else 0
+    )
     frag: list[str] = []
+    healed_any = False
     for m in derive_effects(it).get("mods", []):
         if m.get("when") != "on_use":
             continue
         if m["target"] == "special:heal":
             before = _pc_hp()
-            after = _pc_hp(int(m["amount"]))
+            after = _pc_hp(int(m["amount"]) + herb_bonus)
             cb = sess.get("combat")
             if cb and cb.get("enc") and "pc" in cb["enc"].units:
                 pc_u = cb["enc"].units["pc"]
                 pc_u.hp = min(pc_u.max_hp, after)
             gain = after - before
             if gain > 0:
+                healed_any = True
                 frag.append(f"+{gain} здоровья")
         elif m["target"] == "special:mana":
             before = _mana()
             gain = round(_mana_restore(m["amount"] * cfg_pb["mana_per_band"]) - before, 1)
             if gain > 0:
                 frag.append(f"+{gain} маны")
+    if healed_any and herb_bonus > 0:
+        record_skill_use("rng_herbal_boost", 12, ctx=mctx)
+    if frag and has_skill(prog, "mag_philosopher"):
+        r_ph = skill_rank(prog, "mag_philosopher")
+        before_m = _mana()
+        gain_m = round(_mana_restore(round(6 * rank_mult(r_ph), 1)) - before_m, 1)
+        if gain_m > 0:
+            frag.append(f"+{gain_m} маны (камень)")
+        record_skill_use("mag_philosopher", 12, ctx=mctx)
     return frag
 
 

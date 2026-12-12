@@ -143,6 +143,14 @@ def recruit_terms(p) -> dict:
     if p.work and aff < 0.40:
         fee += 3
     cut_pct = max(10, min(35, round(10 + greed * 25)))
+    from aidnd.progression.scaling import rank_bonus
+    from aidnd.progression.state import has_skill, load_prog, skill_rank
+
+    prog = load_prog()
+    if has_skill(prog, "dip_hire_discount"):
+        r = skill_rank(prog, "dip_hire_discount")
+        fee = max(0, fee - (3 + rank_bonus(r, 2)))
+        cut_pct = max(5, cut_pct - (5 + rank_bonus(r, 2) * 2))
     return {
         "willing": True,
         "fee": fee,
@@ -366,11 +374,19 @@ async def recruit_companion(request: Request):
     )
     _npc_save(pid)
     _pc_remember(f"{p.name} присоединился к моему отряду", 0.65, about=[pid])
-    from aidnd.progression.state import pop_toasts, unlock_achievement
+    from aidnd.progression.state import (
+        has_skill,
+        load_prog,
+        pop_toasts,
+        record_skill_use,
+        unlock_achievement,
+    )
 
     ach_narr = unlock_achievement("ach_first_ally")
     if len(rows) >= 2:
         ach_narr.extend(unlock_achievement("ach_full_band"))
+    if has_skill(load_prog(), "dip_hire_discount"):
+        ach_narr.extend(record_skill_use("dip_hire_discount", 15))
     tail = (
         f" (уплачено {fee} зм, доля {terms['cut_pct']}%)."
         if fee

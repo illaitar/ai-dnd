@@ -232,18 +232,36 @@ def _room_fight(rid: int, units, head_sub: str, boss: bool) -> dict:
 
 
 def _spring_trap(rid: int, t: dict) -> tuple:
-    """Trap strikes once: save throw, damage by dice from data."""
+    """Trap strikes once: save throw (rog_trap_sense gives advantage + bonus + XP), damage by dice."""
+    from aidnd.progression.scaling import rank_bonus
+    from aidnd.progression.state import (
+        grant_xp,
+        has_skill,
+        load_prog,
+        record_skill_use,
+        skill_rank,
+        unlock_achievement,
+    )
+
     st = _dng()
     st["sprung"].add(rid)
+    prog = load_prog()
+    has_sense = has_skill(prog, "rog_trap_sense")
     n = random.Random(f"trap|{st['d']['seed']}|{rid}")
-    roll = n.randint(1, 20)
-    mod = _PC_CAP.mod(t.get("save", "dex"))
+    r1 = n.randint(1, 20)
+    roll = max(r1, n.randint(1, 20)) if has_sense else r1
+    mod = _PC_CAP.mod(t.get("save", "dex")) + (3 + rank_bonus(skill_rank(prog, "rog_trap_sense"), 3) if has_sense else 0)
     num, _, die = t.get("dmg", "1d4").partition("d")
     dmg = sum(n.randint(1, int(die or 4)) for _ in range(int(num or 1))) if die else 0
     dice = {"roll": roll, "mod": mod, "dc": t["dc"], "label": f"Спас ({t.get('save', 'dex')})"}
     if roll + mod >= t["dc"]:
-        return [f"{t['name']}: {t['effect']} — но ты успеваешь отпрянуть "
-                f"({roll}+{mod} против {t['dc']})."], dice
+        extra = unlock_achievement("ach_trap_dancer")
+        if has_sense:
+            extra += record_skill_use("rog_trap_sense", 14) + grant_xp(15, "ловушка")
+        return [
+            f"{t['name']}: {t['effect']} — но ты успеваешь отпрянуть ({roll}+{mod} против {t['dc']}).",
+            *extra,
+        ], dice
     _pc_hp(delta=-max(1, dmg))
     return [f"{t['name']}: {t['effect']}! {dmg} урона "
             f"({roll}+{mod} против {t['dc']}). Телеграф был: {t['telegraph']}."], dice
@@ -261,8 +279,26 @@ async def dungeon_move(request: Request):
     if ex is None:
         return {"error": "туда отсюда не пройти"}
     if ex["locked"]:
-        return {"narr": [f"Заперто. {st['d'].get('lock_flavor') or 'Нужен ключ.'}"],
-                "gt": _gt()}
+        from aidnd.progression.scaling import rank_bonus
+        from aidnd.progression.state import has_skill, load_prog, record_skill_use, skill_rank
+
+        prog = load_prog()
+        if has_skill(prog, "rog_skeleton_key"):
+            e_obj = st["d"]["edges"][ex["eid"]]
+            r_pk = random.Random(f"pick|{st['d']['seed']}|{ex['eid']}|{_mt()}").randint(1, 20)
+            mod_pk = _PC_CAP.mod("dex") + 2 + rank_bonus(skill_rank(prog, "rog_skeleton_key"), 3)
+            if r_pk + mod_pk >= 13:
+                st["keys"].add(e_obj["lock"])
+                record_skill_use("rog_skeleton_key", 16)
+            else:
+                return {
+                    "narr": [f"Отмычка соскользнула ({r_pk}+{mod_pk} против 13). Замок не поддался."],
+                    "dice": {"roll": r_pk, "mod": mod_pk, "dc": 13, "ok": False, "label": "Отмычка мастера"},
+                    "gt": _gt(),
+                }
+        else:
+            return {"narr": [f"Заперто. {st['d'].get('lock_flavor') or 'Нужен ключ.'}"],
+                    "gt": _gt()}
     _gt_add(PB["dungeon_step_min"])
     st["room"] = to
     first = to not in st["seen"]
@@ -380,6 +416,24 @@ async def dungeon_loot(request: Request):
             if k["room"] == rid and k["id"] not in st["keys"]:
                 st["keys"].add(k["id"])
                 narr.append(f"Находишь ключ. {st['d'].get('lock_flavor') or ''}".strip())
+        from aidnd.progression.scaling import rank_mult
+        from aidnd.progression.state import (
+            grant_xp,
+            has_skill,
+            load_prog,
+            record_skill_use,
+            skill_rank,
+        )
+
+        prog = load_prog()
+        if has_skill(prog, "rog_master_thief"):
+            bonus_g = max(1, round(5 * rank_mult(skill_rank(prog, "rog_master_thief"))))
+            _store().purse_add(_wid(), "pc", bonus_g)
+            narr.append(f"Король теней: заначка в щели — +{bonus_g} зм.")
+            record_skill_use("rog_master_thief", 12)
+        if has_skill(prog, "adv_loophole"):
+            narr.extend(grant_xp(15, "лазейка в подземелье"))
+            record_skill_use("adv_loophole", 10)
     else:
         narr.append("Здесь ты уже всё перетряс.")
     # search for secrets from this room — perception check
@@ -387,15 +441,35 @@ async def dungeon_loot(request: Request):
               if e["kind"] == "secret" and rid in (e["a"], e["b"])
               and eid not in st["found"]]
     if hidden:
+        from aidnd.progression.scaling import rank_bonus
+        from aidnd.progression.state import (
+            has_skill,
+            load_prog,
+            record_skill_use,
+            skill_rank,
+            unlock_achievement,
+        )
+
+        prog = load_prog()
         dkey = f"dsearch|{st['d']['seed']}|{rid}"
         n = int(_store().flag_get(_wid(), dkey) or 0) + 1
         _store().flag_set(_wid(), dkey, str(n))
         roll = random.Random(f"dsecret|{st['d']['seed']}|{rid}|{n}").randint(1, 20)
-        mod = _PC_CAP.mod("wis")
+        s_bon = 0
+        if has_skill(prog, "rng_secret_nose"):
+            s_bon += 4 + rank_bonus(skill_rank(prog, "rng_secret_nose"), 3)
+        if has_skill(prog, "adv_dungeon_eye"):
+            s_bon += 2 + rank_bonus(skill_rank(prog, "adv_dungeon_eye"), 4)
+        mod = _PC_CAP.mod("wis") + s_bon
         dice = {"roll": roll, "mod": mod, "dc": 13, "label": "Восприятие"}
         if roll + mod >= 13:
             st["found"].add(hidden[0])
             narr.append("За кладкой — пустота: потайной ход!")
+            narr.extend(unlock_achievement("ach_secret_finder"))
+            if has_skill(prog, "rng_secret_nose"):
+                record_skill_use("rng_secret_nose", 14)
+            if has_skill(prog, "adv_dungeon_eye"):
+                record_skill_use("adv_dungeon_eye", 12)
         else:
             narr.append("Стены как стены… но что-то тут нечисто.")
     out = dungeon_payload(narr)
@@ -415,7 +489,10 @@ async def dungeon_exit(request: Request):
     name = st["d"].get("name", "подземелье")
     _S["dungeon"] = None
     _pc_remember(f"выбрался из: {name}", 0.4)
-    return {"narr": [f"Ты выбираешься из «{name}» на свет."], "gt": _gt(),
+    from aidnd.progression.state import unlock_achievement
+
+    extra = unlock_achievement("ach_dungeon_delver")
+    return {"narr": [f"Ты выбираешься из «{name}» на свет.", *extra], "gt": _gt(),
             "dungeon": None, "refresh": True}
 
 

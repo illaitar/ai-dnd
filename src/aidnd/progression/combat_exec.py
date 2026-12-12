@@ -29,6 +29,55 @@ def apply_combat_start_rules(enc: Encounter, *, ctx: MechanicsContext | None = N
     if not pc:
         return
     enc._used_skills = {}
+    enc._skill_triggers = []
+    rules: dict = {}
+    if has_skill(prog, "war_riposte"):
+        rules["war_riposte"] = {"mult": rank_mult(skill_rank(prog, "war_riposte"))}
+    if has_skill(prog, "war_wall_slam"):
+        rules["war_wall_slam"] = {"mult": rank_mult(skill_rank(prog, "war_wall_slam"))}
+    if has_skill(prog, "war_feint_cut"):
+        rules["war_feint_cut"] = {"mult": rank_mult(skill_rank(prog, "war_feint_cut"))}
+    if has_skill(prog, "war_flank_order"):
+        rules["war_flank_order"] = {"mult": rank_mult(skill_rank(prog, "war_flank_order"))}
+    if has_skill(prog, "war_juggernaut"):
+        rules["war_juggernaut"] = True
+    if has_skill(prog, "war_duel_master"):
+        rules["war_duel_master"] = True
+    if has_skill(prog, "rog_coup_de_grace"):
+        rules["rog_coup_de_grace"] = True
+    if has_skill(prog, "rog_slip_away"):
+        rules["rog_slip_away"] = True
+    if has_skill(prog, "rog_counter_dodge"):
+        rules["rog_counter_dodge"] = True
+    if has_skill(prog, "rog_untouchable"):
+        rules["rog_untouchable_ready"] = True
+    if has_skill(prog, "rng_running_aim"):
+        rules["rng_running_aim"] = True
+    if has_skill(prog, "rng_headshot"):
+        rules["rng_headshot"] = True
+    if has_skill(prog, "rng_deadeye"):
+        rules["rng_deadeye"] = True
+    if has_skill(prog, "rng_beast_lore"):
+        r = skill_rank(prog, "rng_beast_lore")
+        rules["rng_beast_lore"] = {"hit": 2 + rank_bonus(r, 3), "dmg": round(2 * rank_mult(r))}
+    if has_skill(prog, "mag_elemental_surge"):
+        r = skill_rank(prog, "mag_elemental_surge")
+        rules["mag_elemental_surge"] = {"bonus": round(2 * rank_mult(r))}
+    if has_skill(prog, "dip_voice_of_peace"):
+        rules["dip_voice_of_peace"] = True
+    if has_skill(prog, "dip_ransom_art"):
+        rules["dip_ransom_art"] = True
+    if has_skill(prog, "adv_grit_teeth"):
+        rules["adv_grit_teeth"] = {"dmg": round(3 * rank_mult(skill_rank(prog, "adv_grit_teeth")))}
+    if has_skill(prog, "adv_unbroken"):
+        rules["adv_unbroken"] = True
+    if has_skill(prog, "adv_gamblers_crit"):
+        rules["adv_gamblers_crit"] = {"mult": rank_mult(skill_rank(prog, "adv_gamblers_crit"))}
+    if has_skill(prog, "adv_lucky_dodge"):
+        rules["adv_lucky_dodge_ready"] = True
+    if has_skill(prog, "adv_chosen_by_fate"):
+        rules["adv_chosen_by_fate"] = True
+    enc._pc_rules = rules
     enc._pc_flags = {
         "used_potion": False,
         "feint_used": False,
@@ -450,6 +499,19 @@ def execute_combat_skill(
             cur.status["advantage"] = 2
             notes.extend(record_skill_use("rng_apex_predator", 10, ctx=ctx))
     return None, notes
+
+
+def flush_combat_skill_xp(enc: Encounter, *, ctx: MechanicsContext | None = None) -> list[str]:
+    """Drain reactive/rule skill trigger events accumulated during a turn and award infinite mastery XP."""
+    trigs = getattr(enc, "_skill_triggers", None)
+    if not trigs:
+        return []
+    pending = list(trigs)
+    trigs.clear()
+    notes: list[str] = []
+    for sid, xp in pending:
+        notes.extend(record_skill_use(sid, xp_gain=xp, ctx=ctx))
+    return notes
 
 
 def check_pc_survival_triggers(enc: Encounter, *, ctx: MechanicsContext | None = None) -> list[str]:

@@ -198,3 +198,70 @@ def test_progression_http_handlers(isolated_world):
     learn_res = asyncio.run(prog_h.api_learn_skill(_FakeReq({"skill": "dip_silver_truce"})))
     assert learn_res.get("learned") == "dip_silver_truce"
     assert learn_res["prog"]["skill_points"] == 1
+
+
+def test_passive_combat_and_world_rules_fire_and_gain_mastery_xp(isolated_world):
+    from aidnd.progression.combat_exec import flush_combat_skill_xp
+    from aidnd.server.play.handlers import magic as mag_h
+    from aidnd.server.play.handlers import trade as tr_h
+    from aidnd.server.play.mechanics import items as it_mod
+    from aidnd.server.play.mechanics import party as party_mod
+
+    # Give enough points (level 9 -> 10 skill points) to verify all passive rules cleanly
+    grant_xp(8000, "мастерство")
+    for sid in ("war_riposte", "war_wall_slam", "rng_field_bandage", "rng_herbal_boost",
+                "dip_sharp_bargain", "dip_hire_discount", "mag_rune_bolt", "mag_spark_ward",
+                "mag_steady_candle"):
+        assert "error" not in learn_skill(sid)
+
+    # 1. war_riposte triggers on melee miss + war_wall_slam slams foe into wall
+    pc_u = cb_mod._pc_combatant()
+    pc_u.ac = 28  # force foe melee miss so riposte fires deterministically
+    pc_u.str_mod = 8
+    foe = from_monster(next(r for r in bestiary() if r["id"] == "srd:goblin"), "f0")
+    foe.hp = 30
+    foe.max_hp = 30
+    foe.str_mod = -5
+    foe.dex_mod = -5
+    enc = Encounter([pc_u], [foe], seed="passive-rules-1", obstacles=set())
+    apply_combat_start_rules(enc)
+    pc_u.x, pc_u.y = 10, 4
+    foe.x, foe.y = 11, 4  # right against right arena wall!
+    hp0 = foe.hp
+    enc.act_attack(foe, "pc")
+    assert foe.hp < hp0
+    assert any("Рипост!" in line for line in enc.log)
+
+    enc.acted = False
+    hp1 = foe.hp
+    enc.act_shove(pc_u, "f0")
+    assert foe.hp < hp1
+    assert any("таран" in line for line in enc.log)
+
+    flush_combat_skill_xp(enc)
+    p = load_prog()
+    assert p["skills"]["war_riposte"]["uses"] >= 1
+    assert p["skills"]["war_wall_slam"]["uses"] >= 1
+
+    # 2. rng_herbal_boost amplifies healing potions and gains usage XP
+    core._pc_hp(set_to=5)
+    frag = it_mod._apply_consumable({
+        "kind": "consumable", "name": "отвар",
+        "attrs": {"святость": {"surface": 45, "true": 45}},
+    })
+    assert core._pc_hp() >= 13  # base +5 plus +3 herbal boost
+    assert frag
+    assert load_prog()["skills"]["rng_herbal_boost"]["uses"] >= 1
+
+    # 3. dip_sharp_bargain lowers buy price & raises sell price; mag_steady_candle slows draw rate
+    assert tr_h._trade_buy_mult() < 1.0
+    assert tr_h._trade_sell_mult() > 1.0
+    assert mag_h._draw_rate() < core.PB["draw_drain_per_s"]
+
+    # 4. dip_hire_discount lowers mercenary fee/cut
+    npc = next(iter(core._S["people"].values()))
+    npc.state.relationships[core.PLAYER] = {"affinity": 0.0, "trust": 0.0, "fear": 0.0}
+    npc.state.config.traits["bravery"] = 0.7
+    npc.state.config.traits["greed"] = 0.5
+    t = party_mod.recruit_terms(npc)
+    assert t["willing"] is True and t["cut_pct"] < 23

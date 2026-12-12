@@ -935,7 +935,11 @@ def combat_state():
 
 @router.post("/api/play/combat_act")
 async def combat_act(request: Request):
-    from aidnd.progression.combat_exec import check_pc_survival_triggers, execute_combat_skill
+    from aidnd.progression.combat_exec import (
+        check_pc_survival_triggers,
+        execute_combat_skill,
+        flush_combat_skill_xp,
+    )
     from aidnd.progression.state import (
         active_combat_skills,
         bump_counter,
@@ -1057,6 +1061,7 @@ async def combat_act(request: Request):
         enc.ai_turn(c)
         check_pc_survival_triggers(enc)
         guard += 1
+    flush_combat_skill_xp(enc)
     if enc.status() != "active":
         over = _combat_wrapup(enc, cb)
         return {"combat": enc.view(), "over": over, "toasts": pop_toasts(), "gt": _gt()}

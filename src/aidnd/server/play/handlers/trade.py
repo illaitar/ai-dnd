@@ -44,6 +44,30 @@ def _merchant(people, npc):
     return p if (p and p.role in _ROLE_NODE) else None
 
 
+def _trade_buy_mult() -> float:
+    from aidnd.progression.scaling import rank_pct
+    from aidnd.progression.state import has_skill, load_prog, skill_rank
+
+    prog = load_prog()
+    if has_skill(prog, "dip_sharp_bargain"):
+        disc = min(0.35, 0.12 + rank_pct(skill_rank(prog, "dip_sharp_bargain")) / 400.0)
+        return 1.0 - disc
+    return 1.0
+
+
+def _trade_sell_mult() -> float:
+    from aidnd.progression.scaling import rank_pct
+    from aidnd.progression.state import has_skill, load_prog, skill_rank
+
+    prog = load_prog()
+    mult = 1.0
+    if has_skill(prog, "dip_sharp_bargain"):
+        mult += min(0.35, 0.12 + rank_pct(skill_rank(prog, "dip_sharp_bargain")) / 400.0)
+    if has_skill(prog, "rog_black_market"):
+        mult += min(0.35, 0.18 + rank_pct(skill_rank(prog, "rog_black_market")) / 400.0)
+    return mult
+
+
 def _wares_price(it: dict, seen: dict, rel: dict, greed: float) -> int:
     """Sell-price arithmetic — shared by wares() and dialogue's price_line so the two paths
     literally cannot drift apart (the merchant's spoken prices == what /wares actually charges)."""
@@ -52,6 +76,7 @@ def _wares_price(it: dict, seen: dict, rel: dict, greed: float) -> int:
         round(
             rarity_price(seen["worth"], it.get("rarity", "common"))
             * (PB["buy_base"] + PB["buy_greed"] * greed + PB["buy_aff"] * rel.get("affinity", 0))
+            * _trade_buy_mult()
         ),
     )
 
@@ -142,6 +167,7 @@ async def offer(request: Request):
             round(
                 rarity_price(seen["worth"], it.get("rarity", "common"))
                 * (PB["sell_base"] + PB["sell_aff"] * rel.get("affinity", 0) + PB["sell_greed"] * greed)
+                * _trade_sell_mult()
             ),
         )
         price = min(price, _store().purse_get(_wid(), npc))
@@ -185,6 +211,7 @@ async def sell(request: Request):
         round(
             rarity_price(seen["worth"], it.get("rarity", "common"))
             * (PB["sell_base"] + PB["sell_aff"] * rel.get("affinity", 0) + PB["sell_greed"] * greed)
+            * _trade_sell_mult()
         ),
     )
     price = min(price, _store().purse_get(_wid(), npc))
@@ -194,6 +221,13 @@ async def sell(request: Request):
     _store().purse_add(_wid(), npc, -price)
     coins = _store().purse_add(_wid(), "pc", price)
     _gt_add(PB["trade_min"])
+    from aidnd.progression.state import has_skill, load_prog, record_skill_use
+
+    prog = load_prog()
+    if has_skill(prog, "dip_sharp_bargain"):
+        record_skill_use("dip_sharp_bargain", 10)
+    if has_skill(prog, "rog_black_market"):
+        record_skill_use("rog_black_market", 10)
     p.state.memory.add(
         f"купил(а) у игрока «{it['name']}» за {price} зм", _mt(), 0.4, about=[PLAYER]
     )
@@ -252,19 +286,17 @@ async def buy(request: Request):
     rel = p.state.relationships.get(PLAYER, {"affinity": 0.0})
     greed = p.state.config.traits.get("greed", 0.5)
     seen = _npc_sees(it, _npc_cap(p), npc)
-    price = max(
-        1,
-        round(
-            rarity_price(seen["worth"], it.get("rarity", "common"))
-            * (PB["buy_base"] + PB["buy_greed"] * greed + PB["buy_aff"] * rel.get("affinity", 0))
-        ),
-    )
+    price = _wares_price(it, seen, rel, greed)
     if _pc_coins() < price:
         return {"error": f"не хватает монет (нужно {price})"}
     _store().inv_move(_wid(), iid, "pc")
     coins = _store().purse_add(_wid(), "pc", -price)
     _store().purse_add(_wid(), npc, price)
     _gt_add(PB["trade_min"])
+    from aidnd.progression.state import has_skill, load_prog, record_skill_use
+
+    if has_skill(load_prog(), "dip_sharp_bargain"):
+        record_skill_use("dip_sharp_bargain", 10)
     p.state.memory.add(f"продал(а) игроку «{it['name']}» за {price} зм", _mt(), 0.4, about=[PLAYER])
     _pc_remember(f"купил у {p.name} «{it['name']}» за {price} зм", 0.4, about=[npc])
     _npc_save(npc)

@@ -329,10 +329,18 @@ def _taboo(people, crof, loc, out: dict) -> int:
 
 
 def _draw_rate() -> float:
-    """Candle melting speed (mana/sec) while drawing: base, softened by Int+Wis (fatigue accounted for)."""
+    """Candle melting speed (mana/sec) while drawing: base, softened by Int+Wis and mag_steady_candle."""
+    from aidnd.progression.scaling import rank_pct
+    from aidnd.progression.state import has_skill, load_prog, skill_rank
+
     cap = _pc_cap_eff()
     soft = 1 + PB["draw_intwis_k"] * (cap.mod("int") + cap.mod("wis"))
-    return round(PB["draw_drain_per_s"] / max(0.4, soft), 3)
+    rate = PB["draw_drain_per_s"] / max(0.4, soft)
+    prog = load_prog()
+    if has_skill(prog, "mag_steady_candle"):
+        slow = min(0.65, 0.35 + rank_pct(skill_rank(prog, "mag_steady_candle")) / 400.0)
+        rate *= 1.0 - slow
+    return round(rate, 3)
 
 
 def _cast_cost(comp, draw_ms, known: bool):
@@ -619,6 +627,9 @@ async def learn_glyph(request: Request):
         _store().purse_add(_wid(), teacher, price)
     _glyph_learn(gid)
     _gt_add(PB["talk_min"])
+    from aidnd.progression.state import unlock_achievement
+
+    unlock_achievement("ach_glyph_scholar")
     ru = g["all"][gid].get("ru", gid)
     p.state.memory.add(f"обучил игрока глифу «{ru}»", _mt(), 0.4, about=[PLAYER])
     _pc_remember(f"выучил глиф «{ru}» у {p.name}", 0.5, about=[teacher])
